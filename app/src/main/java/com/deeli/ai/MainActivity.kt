@@ -416,9 +416,17 @@ private fun DeeliMainScreen(
         if (voiceEnabled && engine != null && reply.isNotBlank()) {
             speaking = true
             try {
-                val sentences = reply.split(Regex("(?<=[.!?۔])\\s+")).filter { it.isNotBlank() }
-                if (sentences.size <= 1) engine.speak(apiKey, reply)
-                else for (sentence in sentences) engine.speak(apiKey, sentence)
+                // Server mode: male Charon voice from the server, no key needed.
+                // Own-keys mode: Charon via own Gemini key. Device voice is last
+                // resort only, and the status line says so when it happens.
+                val token = if (serverMode) serverToken else null
+                when (engine.speak(apiKey, reply, token)) {
+                    VoiceEngine.SpeakResult.DEVICE_FALLBACK ->
+                        statusText = "Server voice busy — device voice used."
+                    VoiceEngine.SpeakResult.FAILED ->
+                        statusText = "Voice could not play. Reply is on screen."
+                    VoiceEngine.SpeakResult.CHARON -> Unit
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
