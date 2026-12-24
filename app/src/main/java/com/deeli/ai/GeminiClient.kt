@@ -114,9 +114,18 @@ object GeminiClient {
                 addTurn("user", JSONObject().put("text", cleanPrompt))
             }
 
-            when (val result = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000)) {
-                is ApiResult.Success -> result.text
-                is ApiResult.Failure -> ""
+            val light = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = "gemini-3.5-flash-lite")
+            when (light) {
+                is ApiResult.Success -> if (light.text.isNotBlank()) light.text else
+                    when (val big = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = MODEL)) {
+                        is ApiResult.Success -> big.text
+                        is ApiResult.Failure -> ""
+                    }
+                is ApiResult.Failure ->
+                    when (val big = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = MODEL)) {
+                        is ApiResult.Success -> big.text
+                        is ApiResult.Failure -> ""
+                    }
             }
         } catch (e: CancellationException) {
             throw e

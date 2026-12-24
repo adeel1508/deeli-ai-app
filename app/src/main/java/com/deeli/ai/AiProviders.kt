@@ -16,13 +16,13 @@ import java.util.Locale
 enum class AiProvider(val displayName: String, val defaultModel: String, val freeModels: List<String>) {
     GEMINI(
         "Gemini",
-        "gemini-helium",
-        listOf("gemini-helium", "gemini-3.5-flash", "gemini-3.5-flash-lite")
+        "gemini-3.5-flash-lite",
+        listOf("gemini-3.5-flash-lite", "gemini-helium", "gemini-3.5-flash")
     ),
     GROQ(
         "Groq",
-        "llama-3.3-70b-versatile",
-        listOf("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile")
+        "llama-3.1-8b-instant",
+        listOf("llama-3.1-8b-instant", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile")
     ),
     OPENROUTER(
         "OpenRouter",

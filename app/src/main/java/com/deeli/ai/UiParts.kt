@@ -499,9 +499,9 @@ private fun SecretField(label: String, value: String, onChange: (String) -> Unit
 @Composable
 fun ProviderSettingsDialog(
     provider: AiProvider, model: String, keyPools: Map<AiProvider, List<ProviderKey>>,
-    voice: String, bubbleOn: Boolean, testResult: String,
+    voice: String, bubbleOn: Boolean, testResult: String, serverMode: Boolean,
     onDismiss: () -> Unit,
-    onSave: (AiProvider, String, Map<AiProvider, List<ProviderKey>>, String) -> Unit,
+    onSave: (AiProvider, String, Map<AiProvider, List<ProviderKey>>, String, Boolean) -> Unit,
     onTest: (AiProvider, ProviderKey, String, (String) -> Unit) -> Unit,
     onAccessibility: () -> Unit, onBubbleToggle: () -> Unit
 ) {
@@ -509,6 +509,7 @@ fun ProviderSettingsDialog(
     var selModel by remember { mutableStateOf(model) }
     var pools by remember { mutableStateOf(keyPools) }
     var selVoice by remember { mutableStateOf(voice) }
+    var selServerMode by remember { mutableStateOf(serverMode) }
     var newLabel by remember { mutableStateOf("") }
     var newKey by remember { mutableStateOf("") }
     val currentKeys = pools[selProvider].orEmpty()
@@ -520,6 +521,13 @@ fun ProviderSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             ) {
+                Text("Mode", color = CyanGlow, fontWeight = FontWeight.SemiBold)
+                ChipRow(listOf("Server mode (no key needed)", "My own keys"),
+                    if (selServerMode) "Server mode (no key needed)" else "My own keys") {
+                    selServerMode = it.startsWith("Server")
+                }
+                Text("Server mode: just log in, no API key needed. If the server is busy, your own keys below are used as backup.",
+                    color = Color.Gray, fontSize = 12.sp)
                 Text("AI Provider", color = CyanGlow, fontWeight = FontWeight.SemiBold)
                 ChipRow(AiProvider.values().map { it.displayName }, selProvider.displayName) { name ->
                     selProvider = AiProvider.values().first { it.displayName == name }
@@ -527,6 +535,8 @@ fun ProviderSettingsDialog(
                 }
                 Text("Model (free)", color = CyanGlow, fontWeight = FontWeight.SemiBold)
                 ChipRow(selProvider.freeModels, selModel) { selModel = it }
+                Text("Free daily limits (approx, per project): Flash-Lite ~500/day, Helium/Flash ~20/day. Chat uses the light model; the agent uses Helium for hard tasks. Local commands use no key at all.",
+                    color = Color.Gray, fontSize = 12.sp)
                 Text("${selProvider.displayName} API keys (add more than one; if one hits its limit, the next is used automatically)",
                     color = CyanGlow, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 if (currentKeys.isEmpty()) Text("No key yet for ${selProvider.displayName}.", color = Color.Gray, fontSize = 13.sp)
@@ -587,7 +597,7 @@ fun ProviderSettingsDialog(
                     val label = newLabel.ifBlank { "Key " + (currentKeys.size + 1) }
                     finalPools = pools + (selProvider to currentKeys + ProviderKey(label, newKey.trim()))
                 }
-                onSave(selProvider, selModel, finalPools, selVoice)
+                onSave(selProvider, selModel, finalPools, selVoice, selServerMode)
             }) { Text("Save", color = NavyBg) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) } }

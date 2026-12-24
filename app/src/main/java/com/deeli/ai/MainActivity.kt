@@ -304,6 +304,8 @@ private fun DeeliMainScreen(
     var model by remember { mutableStateOf(AiProvider.GEMINI.defaultModel) }
     var keyPools by remember { mutableStateOf(mapOf<AiProvider, List<ProviderKey>>()) }
     var testResult by remember { mutableStateOf("") }
+    var serverMode by remember { mutableStateOf(true) }
+    var serverToken by remember { mutableStateOf("") }
     var accountMessage by remember { mutableStateOf("") }
     var savedHistory by remember { mutableStateOf(listOf<Pair<String, String>>()) }
     var reminders by remember { mutableStateOf(listOf<String>()) }
@@ -330,6 +332,8 @@ private fun DeeliMainScreen(
             .map { val i = it.indexOf('\t'); it.substring(0, i) to it.substring(i + 1) }
         reminders = (AccountStore.getAccountValue(context, email, "reminders") ?: "")
             .lines().filter { it.isNotBlank() }
+        serverMode = (AccountStore.getAccountValue(context, email, "mode") ?: "server") == "server"
+        serverToken = AccountStore.getAccountValue(context, email, "server_token").orEmpty()
         greeting = greetingByHour(account?.name ?: "Adeel")
     }
 
@@ -516,11 +520,20 @@ private fun DeeliMainScreen(
 
                     localResult.handled -> localResult.reply
 
-                    keyPools.values.all { it.isEmpty() } ->
-                        "No API key saved. Open Settings and add a free key (Gemini, Groq or OpenRouter), then I can reply."
+                    keyPools.values.all { it.isEmpty() } && !(serverMode && serverToken.isNotBlank()) ->
+                        if (serverMode) "Please log in first (Account card) to use server mode, or add your own free key in Settings." else "No API key saved. Open Settings and add a free key (Gemini, Groq or OpenRouter), then I can reply."
 
                     else -> withTimeoutOrNull(60_000L) {
-                        KeyPool.chatWithFallback(context, accountEmail, provider, model, historySnapshot, text, account?.name ?: "Adeel")
+                        run {
+                            val serverReply = if (serverMode && serverToken.isNotBlank())
+                                ServerClient.chat(serverToken, historySnapshot, text, account?.name ?: "Adeel")
+                            else ""
+                            if (serverReply.isNotBlank() && !serverReply.startsWith("Server:"))
+                                serverReply
+                            else if (keyPools.values.any { it.isNotEmpty() })
+                                KeyPool.chatWithFallback(context, accountEmail, provider, model, historySnapshot, text, account?.name ?: "Adeel")
+                            else serverReply.ifBlank { "Please log in first (Account card) to use server mode." }
+                        }
                     } ?: "The reply took too long. Check your internet and try again."
                 }
             } catch (e: CancellationException) {
@@ -1180,9 +1193,11 @@ private fun DeeliMainScreen(
     if (showSettings) {
         ProviderSettingsDialog(
             provider = provider, model = model, keyPools = keyPools,
-            voice = voiceName, bubbleOn = bubbleOn, testResult = testResult,
+            voice = voiceName, bubbleOn = bubbleOn, testResult = testResult, serverMode = serverMode,
             onDismiss = { showSettings = false },
-            onSave = { newProvider, newModel, newPools, newVoice ->
+            onSave = { newProvider, newModel, newPools, newVoice, newServerMode ->
+                serverMode = newServerMode
+                AccountStore.saveAccountValue(context, accountEmail, "mode", if (newServerMode) "server" else "own")
                 provider = newProvider; model = newModel; keyPools = newPools
                 apiKey = newPools[AiProvider.GEMINI]?.firstOrNull()?.key.orEmpty()
                 newPools.forEach { (prov, list) -> KeyPool.save(context, accountEmail, prov, list) }
@@ -1223,7 +1238,16 @@ private fun DeeliMainScreen(
             onDismiss = { showAccount = false },
             onLogin = { email, password ->
                 scope.launch(Dispatchers.IO) {
-                    val result = AccountStore.login(context, email, password)
+                    val server = ServerClient.login(email.trim(), password)
+                    val result = server.map { auth ->
+                        if (AccountStore.login(context, email, password).isFailure) {
+                            AccountStore.register(context, auth.name, email, password)
+                        }
+                        AccountStore.saveAccountValue(context, email.trim().lowercase(), "server_token", auth.token)
+                        Account(auth.email, auth.name)
+                    }.recoverCatching {
+                        AccountStore.login(context, email, password).getOrThrow()
+                    }
                     withContext(Dispatchers.Main) {
                         result.onSuccess { account = it; accountMessage = ""; showToast("Welcome, " + it.name) }
                             .onFailure { accountMessage = it.message ?: "Login failed." }
@@ -1232,7 +1256,16 @@ private fun DeeliMainScreen(
             },
             onRegister = { name, email, password ->
                 scope.launch(Dispatchers.IO) {
-                    val result = AccountStore.register(context, name.trim(), email, password)
+                    val server = ServerClient.register(name.trim(), email.trim(), password)
+                    val result = server.map { auth ->
+                        if (AccountStore.login(context, email, password).isFailure) {
+                            AccountStore.register(context, auth.name, email, password)
+                        }
+                        AccountStore.saveAccountValue(context, email.trim().lowercase(), "server_token", auth.token)
+                        Account(auth.email, auth.name)
+                    }.recoverCatching {
+                        AccountStore.register(context, name.trim(), email, password).getOrThrow()
+                    }
                     withContext(Dispatchers.Main) {
                         result.onSuccess {
                             // Carry guest keys/settings into the new account once.
