@@ -4,7 +4,7 @@
     <string name="accessibility_description">Lets Deeli AI read the screen and, on your command, tap buttons, type and scroll. It never types in password fields and always asks before any final payment or order button.</string>
     <string name="shortcut_talk_short">Talk to Deeli</string>
     <string name="shortcut_talk_long">Talk to Deeli AI</string>
-    <!-- Web OAuth client ID for Google sign-in. Fill after creating OAuth clients
-         in Google Cloud Console (see README). Empty = Google button shows setup note. -->
-    <string name="google_web_client_id"></string>
+    <!-- Web OAuth client ID for Google sign-in (public ID, not a secret).
+         Google Cloud project "Deeli Ai"; Android client com.deeli.ai + release SHA-1. -->
+    <string name="google_web_client_id">81624384612-t0smn3g0tfj8o6hr7fuu9r90u0dmtce1.apps.googleusercontent.com</string>
 </resources>
