@@ -1336,7 +1336,7 @@ private fun InfoGlassCard(
         color = CardBg.copy(alpha = 0.72f),
         border = BorderStroke(1.dp, GlassBorder)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
             Box(
                 modifier = Modifier
                     .size(6.dp)
