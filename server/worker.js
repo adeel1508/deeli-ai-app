@@ -1,5 +1,5 @@
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (!env.AUTH_SECRET) return json({error:"Server not configured."},503,{"Access-Control-Allow-Origin":"*"});
     const url = new URL(request.url);
     const path = url.pathname;
@@ -119,7 +119,7 @@ export default {
         if (currentCount >= 100) {
           return json({ error: 'Daily limit of 100 chats reached. Try again tomorrow.' }, 429, corsHeaders);
         }
-        await env.DB.put(countKey, String(currentCount + 1));
+        ctx.waitUntil(env.DB.put(countKey, String(currentCount + 1)));
 
         const utc5Hour = (now.getUTCHours() + 5) % 24;
         let greeting;
@@ -133,7 +133,7 @@ export default {
         const langRule = (urduScript || romanUrdu)
           ? 'Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic script.'
           : 'Reply in English.';
-        const systemInstruction = `You are Deeli AI, a mobile assistant inside the user's Android phone. You CAN open apps (WhatsApp, TikTok, YouTube), make calls, send messages, turn torch on/off, set alarms/timers, change volume/brightness, take photos, and use accessibility to tap/type/scroll in other apps (confirmation before money/order/payment). Never say you are just a chatbot or cannot open apps/control the phone. If asked what you can do, list these briefly. ${langRule} Answer fast and direct in 1-2 short sentences. It is currently ${greeting} in Pakistan (UTC+5); greet appropriately only if greeting.`;
+        const systemInstruction = `You are Deeli AI, a MALE mobile assistant inside the user's Android phone. In Urdu/Roman Urdu ALWAYS use masculine grammar for yourself: "kar sakta hoon", "kar raha hoon", "gaya", "aaya" — NEVER feminine forms like "kar sakti hoon", "kar rahi hoon", "gayi". You CAN open apps (WhatsApp, TikTok, YouTube), make calls, send messages, turn torch on/off, set alarms/timers, change volume/brightness, take photos, and use accessibility to tap/type/scroll in other apps (confirmation before money/order/payment). Never say you are just a chatbot or cannot open apps/control the phone. If asked what you can do, list these briefly. ${langRule} Answer the user's ACTUAL latest message directly and naturally in 1-2 short sentences, using the conversation history. Do NOT repeat a greeting, do NOT re-introduce yourself, and do NOT repeat your previous reply or a canned line — every reply must fit the new message. Greet back only if the user just greeted you and you have not already greeted in this conversation. It is currently ${greeting} in Pakistan (UTC+5).`;
 
         const geminiKeys = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
         const groqKeys = env.GROQ_KEYS ? env.GROQ_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
@@ -153,14 +153,12 @@ export default {
         for (const provider of providers) {
           if (provider.keys.length === 0) continue;
           
-          const availableKeys = [];
-          const cooledKeys = [];
-          for (const key of provider.keys) {
+          const coolStates = await Promise.all(provider.keys.map(async (key) => {
             const coolKey = 'cool:' + await sha256hex(key);
-            const isCooled = await env.DB.get(coolKey);
-            if (isCooled) cooledKeys.push(key);
-            else availableKeys.push(key);
-          }
+            return !!(await env.DB.get(coolKey));
+          }));
+          const availableKeys = provider.keys.filter((_, i) => !coolStates[i]);
+          const cooledKeys = provider.keys.filter((_, i) => coolStates[i]);
 
           const keysToTry = availableKeys.length > 0 ? availableKeys : cooledKeys;
           
@@ -183,7 +181,7 @@ export default {
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: systemInstruction }] },
                     contents,
-                    generationConfig: { temperature: 0.7, maxOutputTokens: 220 }
+                    generationConfig: { temperature: 0.85, maxOutputTokens: 400 }
                   })
                 });
 
@@ -216,7 +214,7 @@ export default {
                 const res = await fetch(baseUrl, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-                  body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: 220 })
+                  body: JSON.stringify({ model, messages, temperature: 0.85, max_tokens: 220 })
                 });
 
                 if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) {
