@@ -680,7 +680,7 @@ class VoiceEngine(context: Context) {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
         const val MAX_TEXT_LENGTH = 900
         const val SAMPLE_RATE_HZ = 24000
-        const val TIMEOUT_MS = 30_000L
+        const val TIMEOUT_MS = 15_000L
         const val PLAYBACK_GRACE_MS = 5_000L
         const val POLL_INTERVAL_MS = 25L
         const val TTS_PITCH = 0.65f
