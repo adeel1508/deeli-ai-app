@@ -150,6 +150,9 @@ export default {
         ];
 
         let lastError = null;
+        // Do daur: pehla fail ho (limit/429) to ruk kar aik dafa phir koshish.
+        for (let pass = 0; pass < 2; pass++) {
+          if (pass > 0) await sleep(1500);
         for (const provider of providers) {
           if (provider.keys.length === 0) continue;
           
@@ -188,7 +191,7 @@ export default {
                 if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) {
                   if (res.status === 429) {
                     const coolKey = 'cool:' + await sha256hex(key);
-                    await env.DB.put(coolKey, '1', { expirationTtl: 3600 });
+                    await env.DB.put(coolKey, '1', { expirationTtl: 300 });
                   }
                   lastError = `Gemini ${res.status}`;
                   continue;
@@ -220,7 +223,7 @@ export default {
                 if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) {
                   if (res.status === 429) {
                     const coolKey = 'cool:' + await sha256hex(key);
-                    await env.DB.put(coolKey, '1', { expirationTtl: 3600 });
+                    await env.DB.put(coolKey, '1', { expirationTtl: 300 });
                   }
                   lastError = `${provider.name} ${res.status}`;
                   continue;
@@ -240,7 +243,8 @@ export default {
           }
         }
 
-        return json({ error: 'All server keys failed or reached limit. Try later.' }, 502, corsHeaders);
+        }
+        return json({ error: 'Server ki saari keys abhi limit par hain. Thodi dair baad dobara koshish karo.' }, 502, corsHeaders);
       }
 
       if (method === 'POST' && path === '/tts') {
@@ -250,69 +254,93 @@ export default {
         const body = await request.json();
         const { text, voice } = body;
         if (!text || typeof text !== 'string' || text.length > 600) return json({ error: 'Text too long (max 600 chars)' }, 400, corsHeaders);
+        const maleVoice = ['Charon','Puck','Fenrir'].includes(voice) ? voice : 'Charon';
+
+        // Cache: aam jumlay (greeting, naam waghera) dobara banane ki zaroorat
+        // nahi — limit bachta hai aur awaz foran aati hai.
+        const cacheKey = 'ttscache:' + await sha256hex(maleVoice + '|' + text.trim().toLowerCase());
+        const cached = await env.DB.get(cacheKey);
+        if (cached) {
+          return json({ audioBase64: cached, sampleRate: 24000, cached: true, provider: 'cache' }, 200, corsHeaders);
+        }
+
+        // Rozana limit sirf kamyab awaz par ginni jati hai, nakami par nahi.
         const ttsDay = new Date().toISOString().slice(0,10);
         const ttsKey = 'tts:' + auth.email + ':' + ttsDay;
         const ttsCount = parseInt(await env.DB.get(ttsKey) || '0', 10);
-        if (ttsCount >= 100) return json({ error: 'Daily voice limit reached.' }, 429, corsHeaders);
-        await env.DB.put(ttsKey, String(ttsCount + 1), { expirationTtl: 172800 });
+        if (ttsCount >= 300) return json({ error: 'Aaj ki awaz ki limit poori ho gayi hai, kal dobara chalegi.' }, 429, corsHeaders);
 
         const geminiKeys = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
-        if (geminiKeys.length === 0) {
-          return json({ error: 'No Gemini keys configured for TTS' }, 503, corsHeaders);
-        }
+        const groqKeys = env.GROQ_KEYS ? env.GROQ_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
 
-        const availableKeys = [];
-        const cooledKeys = [];
-        for (const key of geminiKeys) {
-          const coolKey = 'cool:' + await sha256hex(key);
-          const isCooled = await env.DB.get(coolKey);
-          if (isCooled) cooledKeys.push(key);
-          else availableKeys.push(key);
-        }
+        const ttsSuccess = (audioBase64, provider) => {
+          ctx.waitUntil(env.DB.put(ttsKey, String(ttsCount + 1), { expirationTtl: 172800 }));
+          if (audioBase64.length < 1500000) {
+            ctx.waitUntil(env.DB.put(cacheKey, audioBase64, { expirationTtl: 2592000 }));
+          }
+          return json({ audioBase64, sampleRate: 24000, provider }, 200, corsHeaders);
+        };
 
-        const keysToTry = availableKeys.length > 0 ? availableKeys : cooledKeys;
-
-        for (const key of keysToTry) {
-          try {
-            const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts: [{ text }] }],
-                generationConfig: {
-                  responseModalities: ['AUDIO'],
-                  speechConfig: {
-                    voiceConfig: {
-                      prebuiltVoiceConfig: {
-                        voiceName: ['Charon','Puck','Fenrir'].includes(voice) ? voice : 'Charon'
+        // 1) Gemini Charon — free limit bohat kam hai, tez requests par 429
+        // aata hai, is liye ruk kar dobara koshish (backoff) lazmi hai.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          let retryable = false;
+          for (const key of geminiKeys) {
+            try {
+              const ttsModel = attempt === 2 ? 'gemini-2.5-pro-preview-tts' : 'gemini-2.5-flash-preview-tts';
+              const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts: [{ text }] }],
+                  generationConfig: {
+                    responseModalities: ['AUDIO'],
+                    speechConfig: {
+                      voiceConfig: {
+                        prebuiltVoiceConfig: { voiceName: maleVoice }
                       }
                     }
                   }
-                }
-              })
-            });
-
-            if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) {
-              if (res.status === 429) {
-                const coolKey = 'cool:' + await sha256hex(key);
-                await env.DB.put(coolKey, '1', { expirationTtl: 3600 });
-              }
+                })
+              });
+              if (res.status === 429 || res.status >= 500) { retryable = true; continue; }
+              if (!res.ok) continue;
+              const data = await res.json();
+              const audioData = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+              if (audioData) return ttsSuccess(audioData, 'gemini');
+              retryable = true;
+            } catch (e) {
+              retryable = true;
               continue;
             }
-            if (!res.ok) continue;
+          }
+          if (!retryable || attempt === 2) break;
+          await sleep(attempt === 0 ? 1500 : 3000);
+        }
 
-            const data = await res.json();
-            const audioData = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-            if (!audioData) {
-              return json({ error: 'No audio data returned' }, 502, corsHeaders);
-            }
-            return json({ audioBase64: audioData, sampleRate: 24000 }, 200, corsHeaders);
+        let groqDetail = '';
+        // 2) Edge TTS Urdu mardana awaz (Asad) — muft, key nahi chahiye.
+        try {
+          const edgePcm = await edgeTtsPcm(text);
+          if (edgePcm) return ttsSuccess(edgePcm, 'edge');
+        } catch (e) {
+          groqDetail = 'edge: ' + (e && e.message ? e.message : 'error');
+        }
+
+        // 3) Groq Orpheus mardana awaz (Troy) — Gemini limit par ho to awaz
+        // band nahi hogi. Female/device awaz kabhi nahi.
+        for (const key of groqKeys) {
+          try {
+            const pcmBase64 = await groqTtsPcm(key, text);
+            if (pcmBase64) return ttsSuccess(pcmBase64, 'groq');
+            groqDetail += ' | groq: no audio';
           } catch (e) {
+            groqDetail += ' | groq: ' + (e && e.message ? e.message : 'error');
             continue;
           }
         }
 
-        return json({ error: 'All TTS keys failed or reached limit. Try later.' }, 502, corsHeaders);
+        return json({ error: 'Awaz abhi nahi ban saki, server limit par hai. Thodi dair baad dobara koshish karo.', detail: groqDetail }, 502, corsHeaders);
       }
 
       return json({ error: 'Not found' }, 404, corsHeaders);
@@ -321,6 +349,141 @@ export default {
     }
   }
 };
+
+// Edge TTS (Microsoft read-aloud) Urdu mardana awaz Asad, raw PCM 24kHz.
+// Muft fallback hai jab Gemini TTS limit par ho; key nahi chahiye.
+async function edgeTtsPcm(text) {
+  const trustedToken = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+  let ticks = BigInt(Date.now()) * 10000n + 116444736000000000n;
+  ticks -= ticks % 3000000000n;
+  const hashBuf = await crypto.subtle.digest(
+    'SHA-256', new TextEncoder().encode(ticks.toString() + trustedToken));
+  const gec = Array.from(new Uint8Array(hashBuf))
+    .map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const connId = crypto.randomUUID().replace(/-/g, '');
+  const url = 'https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1' +
+    `?TrustedClientToken=${trustedToken}&Sec-MS-GEC=${gec}` +
+    `&Sec-MS-GEC-Version=2-143.0.3650.75&ConnectionId=${connId}`;
+  const resp = await fetch(url, {
+    headers: {
+      'Upgrade': 'websocket',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0',
+      'Origin': 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+      'Pragma': 'no-cache',
+      'Cache-Control': 'no-cache',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Cookie': 'muid=' + crypto.randomUUID().replace(/-/g, '').toUpperCase() + ';'
+    }
+  });
+  const ws = resp.webSocket;
+  if (!ws) throw new Error('edge ws http ' + resp.status);
+  ws.accept();
+
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const ts = new Date().toISOString();
+  ws.send(`X-Timestamp:${ts}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
+    '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"raw-24khz-16bit-mono-pcm"}}}}');
+  const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='ur-PK'>` +
+    `<voice name='ur-PK-AsadNeural'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>${escaped}</prosody></voice></speak>`;
+  ws.send(`X-RequestId:${connId}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${ts}Z\r\nPath:ssml\r\n\r\n${ssml}`);
+
+  const parts = [];
+  let total = 0;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('edge timeout')), 15000);
+    ws.addEventListener('message', (event) => {
+      if (typeof event.data === 'string') {
+        if (event.data.includes('Path:turn.end')) { clearTimeout(timer); resolve(); }
+      } else {
+        const buf = new Uint8Array(event.data);
+        if (buf.length < 2) return;
+        const headerLen = (buf[0] << 8) | buf[1];
+        const header = new TextDecoder().decode(buf.subarray(2, 2 + headerLen));
+        if (header.includes('Path:audio')) {
+          const audio = buf.subarray(2 + headerLen);
+          parts.push(audio);
+          total += audio.length;
+        }
+      }
+    });
+    ws.addEventListener('close', () => { clearTimeout(timer); resolve(); });
+    ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('edge ws error')); });
+  });
+  try { ws.close(); } catch (e) {}
+  if (total === 0) return null;
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) { merged.set(part, offset); offset += part.length; }
+  return bytesToBase64(merged);
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Groq Orpheus mardana awaz (Troy). Input hadd chhoti hai, is liye jumlay
+// tukron me bhej kar PCM jod dete hain. WAV header hata kar khaalis PCM
+// (24kHz, 16-bit) wapas karte hain — app wahi chalati hai jo Gemini deta hai.
+async function groqTtsPcm(apiKey, text) {
+  const chunks = [];
+  let rest = text.trim();
+  while (rest.length > 180) {
+    let cut = rest.lastIndexOf('. ', 180);
+    if (cut < 60) cut = rest.lastIndexOf(' ', 180);
+    if (cut < 60) cut = 180;
+    chunks.push(rest.substring(0, cut + 1).trim());
+    rest = rest.substring(cut + 1).trim();
+  }
+  if (rest) chunks.push(rest);
+
+  const pcmParts = [];
+  let total = 0;
+  for (const chunk of chunks) {
+    const res = await fetch('https://api.groq.com/openai/v1/audio/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: 'canopylabs/orpheus-v1-english',
+        voice: 'troy',
+        input: chunk,
+        response_format: 'wav'
+      })
+    });
+    if (!res.ok) { const t = await res.text(); throw new Error(res.status + ' ' + t.slice(0, 180)); }
+    const wav = new Uint8Array(await res.arrayBuffer());
+    const pcm = wavDataChunk(wav);
+    if (!pcm || pcm.length === 0) return null;
+    pcmParts.push(pcm);
+    total += pcm.length;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const part of pcmParts) { merged.set(part, offset); offset += part.length; }
+  return bytesToBase64(merged);
+}
+
+function wavDataChunk(wav) {
+  // RIFF header (12 bytes) ke baad chunks: id(4) + size(4 LE) + data.
+  let pos = 12;
+  while (pos + 8 <= wav.length) {
+    const id = String.fromCharCode(wav[pos], wav[pos + 1], wav[pos + 2], wav[pos + 3]);
+    const size = wav[pos + 4] | (wav[pos + 5] << 8) | (wav[pos + 6] << 16) | (wav[pos + 7] << 24);
+    if (id === 'data') {
+      return wav.subarray(pos + 8, Math.min(wav.length, pos + 8 + size));
+    }
+    pos += 8 + size + (size % 2);
+  }
+  return null;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const step = 8192;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+}
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {

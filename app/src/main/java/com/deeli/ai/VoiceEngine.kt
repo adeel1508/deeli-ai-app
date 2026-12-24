@@ -98,12 +98,6 @@ class VoiceEngine(context: Context) {
                     val fetch = nextFetch ?: async(Dispatchers.IO) {
                         fetchChunkPcm(chunk, key, token, activeVoice, myGen)
                     }
-                    nextFetch = if (index + 1 < chunks.size) {
-                        async(Dispatchers.IO) {
-                            fetchChunkPcm(chunks[index + 1], key, token, activeVoice, myGen)
-                        }
-                    } else null
-
                     val pcmBytes = try {
                         withTimeoutOrNull(TIMEOUT_MS) { fetch.await() }
                     } catch (e: CancellationException) {
@@ -111,6 +105,14 @@ class VoiceEngine(context: Context) {
                     } catch (_: Throwable) {
                         null
                     }
+                    // Agla chunk tab mangao jab pehla aa jaye — parallel
+                    // requests Gemini TTS ki kam free limit ko foran 429
+                    // par le jati thin, awaz band ho jati thi.
+                    nextFetch = if (index + 1 < chunks.size) {
+                        async(Dispatchers.IO) {
+                            fetchChunkPcm(chunks[index + 1], key, token, activeVoice, myGen)
+                        }
+                    } else null
                     if (isShutdown.get() || generation.get() != myGen ||
                         !currentCoroutineContext().isActive
                     ) break
@@ -126,7 +128,7 @@ class VoiceEngine(context: Context) {
                         // Retry the male Charon voice once. Device voice is
                         // never used: on this phone it is female/robotic,
                         // which the user has rejected. Fail honestly instead.
-                        delay(800L)
+                        delay(2500L)
                         val retryPcm = try {
                             withTimeoutOrNull(TIMEOUT_MS) {
                                 fetchChunkPcm(chunk, key, token, activeVoice, myGen)
@@ -158,8 +160,10 @@ class VoiceEngine(context: Context) {
         }
     }
 
-    /** First sentence alone (fast start), remainder as one or more chunks. */
+    /** Chhota jawab aik hi chunk (aik request, limit bachta hai); lamba
+     *  jawab pehla jumla pehle, baqi baad me. */
     private fun chunkText(text: String): List<String> {
+        if (text.length <= 240) return listOf(text)
         val sentences = text.split(Regex("(?<=[.!?\u06D4])\\s+"))
             .map { it.trim() }.filter { it.isNotEmpty() }
         if (sentences.size <= 1) return listOf(text.take(MAX_CHUNK_LENGTH))

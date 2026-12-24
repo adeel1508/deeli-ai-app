@@ -146,6 +146,22 @@ object CommandEngine {
                 return handleBrightness(context, text)
             }
 
+            // 7a. Awaz ki shikayat volume sawal nahi hai — wajah batao,
+            // ye jawab bolna hi awaz ki dobara koshish hai.
+            if (containsAny(text, "awaz", "awaaz", "voice", "آواز") &&
+                containsAny(
+                    text, "nahi aa", "ni aa", "nahi aati", "ni aati", "nahi aaya",
+                    "band hai", "sunai nahi", "sunai ni", "no voice", "voice nahi",
+                    "awaz kahan", "bol nahi", "bol ni"
+                )
+            ) {
+                return Result(
+                    true,
+                    "Maazrat, awaz banane wala server limit par tha is liye awaz nahi aayi. " +
+                        "Main dobara koshish kar raha hoon, ab awaz aani chahiye."
+                )
+            }
+
             // 7. Volume
             if (containsAny(text, "volume", "awaz", "awaaz", "sound", "آواز", "mute", "unmute")) {
                 return handleVolume(context, text)
@@ -399,7 +415,16 @@ object CommandEngine {
                     } catch (_: Throwable) {
                         query
                     }
-                    return Result(true, "$appLabel khol raha hoon.")
+                    // Facebook Lite ka label sirf "Lite" aata hai — asal naam
+                    // bolo jo user ne manga tha, label tab jab wo poora ho.
+                    val displayName = if (appLabel.length <= 4 ||
+                        !appLabel.lowercase(Locale.ROOT).contains(query.lowercase(Locale.ROOT))
+                    ) {
+                        query.replaceFirstChar { it.uppercase(Locale.ROOT) }
+                    } else {
+                        appLabel
+                    }
+                    return Result(true, "$displayName khol raha hoon.")
                 }
             }
 
