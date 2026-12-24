@@ -99,9 +99,9 @@ import java.util.Locale
 import org.json.JSONObject
 
 private const val MAX_FILE_BYTES = 5 * 1024 * 1024
-private const val MAX_SPEECH_RETRIES = 5
-private const val SPEECH_RETRY_DELAY_MS = 800L
-private const val RESTART_AFTER_SPEAK_DELAY_MS = 350L
+private const val MAX_SPEECH_RETRIES = 12
+private const val SPEECH_RETRY_DELAY_MS = 500L
+private const val RESTART_AFTER_SPEAK_DELAY_MS = 250L
 private const val MAX_HISTORY_TURNS = 20
 private const val EXTRA_START_LISTENING = "start_listening"
 private const val DEFAULT_VOICE = "Charon"
@@ -444,7 +444,14 @@ private fun DeeliMainScreen(
         cancelRetryJob()
         retryJob = scope.launch {
             delay(delayMs)
-            if (continuousMode && !listening && !loading && hasRecordAudioPermission(context)) {
+            if (continuousMode && !listening && !loading && !speaking && hasRecordAudioPermission(context)) {
+                retryCount = 0
+                startListeningHolder[0].invoke()
+            }
+            // Watchdog: recognizer sometimes dies silently; if continuous mode
+            // is still on and mic never opened, try once more.
+            delay(1200L)
+            if (continuousMode && !listening && !loading && !speaking && hasRecordAudioPermission(context)) {
                 startListeningHolder[0].invoke()
             }
         }
@@ -641,7 +648,7 @@ private fun DeeliMainScreen(
             }
 
             if (replyText.isNotBlank()) {
-                statusText = if (continuousMode) "Listening..." else "Ready"
+                statusText = if (continuousMode) "Bol raha hoon..." else "Ready"
                 messages.add(ChatMessage(fromUser = false, text = replyText))
                 persistHistory()
                 try {
@@ -1089,7 +1096,7 @@ private fun DeeliMainScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp)
+                contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
             ) {
                 item(key = "menu_row") {
                     Row(
@@ -1127,7 +1134,7 @@ private fun DeeliMainScreen(
                     ) {
                         GlowingOrb(
                             active = listening || loading || speaking,
-                            modifier = Modifier.size(216.dp),
+                            modifier = Modifier.size(184.dp),
                             listening = listening,
                             thinking = loading,
                             speaking = speaking
