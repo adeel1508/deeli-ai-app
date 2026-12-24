@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 object AppPrefs {
     private const val PREFS_NAME = "deeli_prefs"
@@ -1018,27 +1020,37 @@ fun SettingsHubDialog(
     val moods = listOf("Assistant", "Dost (friendly)", "Teacher", "Professional")
     val languages = listOf("Roman Urdu", "English", "Urdu")
 
-    AlertDialog(
+    // Own Dialog + one scroll area. AlertDialog's built-in text slot also
+    // scrolls, and the double scroll made headings draw over the cards.
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = DialogSurface,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = "Settings",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 640.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = DialogSurface,
+            border = BorderStroke(1.dp, GlassBorder)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+                Text(
+                    text = "Settings",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(12.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 SectionLabel("Identity")
                 OutlinedTextField(
                     value = userName,
@@ -1228,14 +1240,18 @@ fun SettingsHubDialog(
                         )
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Band karo", color = CyanGlow)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Band karo", color = CyanGlow)
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -1494,7 +1510,12 @@ private fun SectionLabel(text: String) {
         text = text,
         color = CyanGlow,
         fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(DialogSurface)
+            .padding(top = 6.dp, bottom = 2.dp)
     )
 }
 
