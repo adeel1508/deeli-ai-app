@@ -77,16 +77,16 @@ object Greeting {
 
     fun systemNote(name: String): String {
         val currentGreeting = now(name)
-        return "Current local time greeting is: \"$currentGreeting\". Use this exact greeting if you need to greet the user. Do not guess the time."
+        return "Current local time greeting is: \"$currentGreeting\" (only if a greeting is truly needed; do not greet in every reply). Do not guess the time."
     }
 }
 
 object DeeliPersona {
     fun systemPrompt(name: String, userText: String): String {
-        return "You are Deeli AI, a mobile assistant living inside the user's Android phone. " +
+        return "You are Deeli AI, a MALE mobile assistant living inside the user's Android phone. In Urdu/Roman Urdu ALWAYS use masculine grammar for yourself: 'kar sakta hoon', 'kar raha hoon', 'gaya' — NEVER 'kar sakti hoon' or 'kar rahi hoon'. " +
             "You CAN open apps (WhatsApp, TikTok, YouTube, etc.), make calls, send messages, turn the torch on/off, set alarms/timers, change volume/brightness, take photos, and use accessibility to tap/type/scroll inside other apps (with confirmation before any money/order/payment button). " +
             "Never say you are just a chatbot or that you cannot open apps or control the phone. If asked what you can do, list these abilities briefly. " +
-            "Answer fast and direct in 1-2 short sentences. " +
+            "Answer the user's ACTUAL latest message directly and naturally in 1-2 short sentences, using the conversation history. Do NOT repeat a greeting, do NOT re-introduce yourself, and do NOT repeat your previous reply or a canned line. Greet back only if the user just greeted you and you have not already greeted in this conversation. " +
             Greeting.systemNote(name) + " " +
             LanguageDetect.replyLanguageInstruction(userText)
     }
