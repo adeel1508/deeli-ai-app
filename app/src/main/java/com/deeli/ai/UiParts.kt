@@ -5,6 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -48,9 +49,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,101 +68,332 @@ val CyanGlow = Color(0xFF22D3EE)
 val VioletGlow = Color(0xFF8B5CF6)
 val CardBg = Color(0xFF0D1830)
 
+private val IceCyan = Color(0xFF67E8F9)
+private val SoftMagenta = Color(0xFFA78BFA)
+
 @Composable
-fun GlowingOrb(active: Boolean, modifier: Modifier = Modifier) {
+fun GlowingOrb(
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    listening: Boolean = false,
+    thinking: Boolean = false
+) {
+    val isListening = listening
+    val isThinking = !listening && thinking
+    val isAlive = active || isListening || isThinking
+
+    val activeMix by animateFloatAsState(
+        targetValue = if (isAlive) 1f else 0f,
+        animationSpec = tween(420, easing = EaseInOutCubic),
+        label = "orbActiveMix"
+    )
+    val listenMix by animateFloatAsState(
+        targetValue = if (isListening) 1f else 0f,
+        animationSpec = tween(360, easing = EaseInOutCubic),
+        label = "orbListenMix"
+    )
+    val thinkMix by animateFloatAsState(
+        targetValue = if (isThinking) 1f else 0f,
+        animationSpec = tween(360, easing = EaseInOutCubic),
+        label = "orbThinkMix"
+    )
+
     val transition = rememberInfiniteTransition(label = "orb")
-    val pulse by transition.animateFloat(
+    val slowPulse by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (active) 800 else 2000, easing = EaseInOutCubic),
+            animation = tween(2200, easing = EaseInOutCubic),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "pulse"
+        label = "slowPulse"
     )
-    val spin by transition.animateFloat(
+    val fastPulse by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (active) 3000 else 8000, easing = LinearEasing),
+            animation = tween(760, easing = EaseInOutCubic),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "fastPulse"
+    )
+    val spinOuter by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(9000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "spin"
+        label = "spinOuter"
     )
-    val intensity = if (active) 0.65f + 0.35f * pulse else 0.35f + 0.25f * pulse
+    val spinInner by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "spinInner"
+    )
+    val ripple by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ripple"
+    )
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val center = Offset(cx, cy)
-        val r = minOf(size.width, size.height) * 0.32f * (1f + 0.05f * pulse)
+        val minDim = minOf(size.width, size.height)
 
-        // Bahir ka naram glow (violet phir cyan)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(VioletGlow.copy(alpha = 0.38f * intensity), Color.Transparent),
-                center = center, radius = r * 1.55f
-            ),
-            radius = r * 1.55f, center = center
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(CyanGlow.copy(alpha = 0.45f * intensity), Color.Transparent),
-                center = center, radius = r * 1.30f
-            ),
-            radius = r * 1.30f, center = center
-        )
+        val breath = slowPulse * (1f - activeMix) + (0.35f * slowPulse + 0.65f * fastPulse) * activeMix
+        val intensity = 0.48f + 0.34f * activeMix + (0.18f + 0.14f * activeMix) * breath
 
-        // Ghoomte hue roshni ke nuqte
-        val particles = 28
-        for (i in 0 until particles) {
-            val angle = (i.toFloat() / particles) * 2f * Math.PI.toFloat() +
-                spin * 2f * Math.PI.toFloat()
-            val pr = r * 1.42f
-            drawCircle(
-                color = (if (i % 2 == 0) CyanGlow else VioletGlow)
-                    .copy(alpha = (0.20f + 0.45f * pulse) * intensity),
-                radius = r * 0.030f,
-                center = Offset(cx + pr * cos(angle), cy + pr * sin(angle))
-            )
-        }
+        // Kept strictly inside canvas bounds so 170dp never clips glow edges.
+        val baseR = minDim * 0.28f
+        val r = baseR * (1f + (0.035f + 0.035f * activeMix + 0.025f * listenMix) * breath)
 
-        // Chamakte rings
-        drawCircle(
-            color = VioletGlow.copy(alpha = (0.30f + 0.35f * pulse) * intensity),
-            radius = r * 1.28f, center = center,
-            style = Stroke(width = r * 0.022f, cap = StrokeCap.Round)
+        val primaryAccent = lerp(
+            start = lerp(CyanGlow, IceCyan, listenMix * 0.7f),
+            stop = SoftMagenta,
+            fraction = thinkMix * 0.55f
         )
-        drawCircle(
-            color = CyanGlow.copy(alpha = (0.45f + 0.45f * pulse) * intensity),
-            radius = r * 1.08f, center = center,
-            style = Stroke(width = r * 0.035f, cap = StrokeCap.Round)
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = (0.35f + 0.45f * pulse) * intensity),
-            radius = r * 0.90f, center = center,
-            style = Stroke(width = r * 0.018f, cap = StrokeCap.Round)
+        val secondaryAccent = lerp(
+            start = VioletGlow,
+            stop = CyanGlow,
+            fraction = listenMix * 0.45f
         )
 
-        // Andar ka roshan core: safed -> cyan -> ghayab
+        val twoPi = (Math.PI * 2.0).toFloat()
+
+        // 1. Layered ambient outer halo (soft depth, fades cleanly before edge)
+        val haloOuterR = minDim * 0.495f
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.98f),
-                    CyanGlow.copy(alpha = 0.90f * intensity),
-                    VioletGlow.copy(alpha = 0.35f * intensity),
+                    secondaryAccent.copy(alpha = 0.28f * intensity),
+                    VioletGlow.copy(alpha = 0.12f * intensity),
                     Color.Transparent
                 ),
-                center = center, radius = r * 0.88f
+                center = center,
+                radius = haloOuterR
             ),
-            radius = r * 0.88f, center = center
+            radius = haloOuterR,
+            center = center
         )
+
+        val haloMidR = (r * 1.46f).coerceAtMost(minDim * 0.48f)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color.White, Color.White.copy(alpha = 0.55f), Color.Transparent),
-                center = center, radius = r * 0.34f
+                colors = listOf(
+                    primaryAccent.copy(alpha = 0.36f * intensity),
+                    secondaryAccent.copy(alpha = 0.16f * intensity),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = haloMidR
             ),
-            radius = r * 0.34f, center = center
+            radius = haloMidR,
+            center = center
+        )
+
+        // 2. Expanding ripple rings (alive during listening / active states)
+        val rippleStrength = (0.14f + 0.42f * activeMix + 0.36f * listenMix).coerceAtMost(0.85f)
+        for (k in 0 until 2) {
+            val phase = (ripple + k * 0.5f) % 1f
+            val rr = r * (0.95f + 0.62f * phase)
+            if (rr < minDim * 0.485f) {
+                val fade = (1f - phase) * (1f - phase)
+                drawCircle(
+                    color = (if (k == 0) primaryAccent else secondaryAccent)
+                        .copy(alpha = 0.42f * fade * rippleStrength),
+                    radius = rr,
+                    center = center,
+                    style = Stroke(width = baseR * (0.028f + 0.018f * listenMix) * (1f - 0.4f * phase))
+                )
+            }
+        }
+
+        // 3. Outer orbiting particles (gentle radial wave + depth modulation)
+        val outerCount = 16
+        val outerSpinAngle = spinOuter * twoPi * (1f + 0.6f * activeMix)
+        for (i in 0 until outerCount) {
+            val baseAngle = (i.toFloat() / outerCount) * twoPi
+            val angle = baseAngle + outerSpinAngle
+            val wave = 0.5f + 0.5f * sin(baseAngle * 3f + spinInner * twoPi)
+            val pr = (r * (1.36f + 0.10f * wave + 0.04f * listenMix)).coerceAtMost(minDim * 0.475f)
+            val dotR = baseR * (0.020f + 0.018f * wave + 0.010f * activeMix)
+            val dotColor = when (i % 3) {
+                0 -> primaryAccent
+                1 -> secondaryAccent
+                else -> Color.White
+            }
+            val dotAlpha = (0.24f + 0.42f * wave) * intensity
+            val px = cx + pr * cos(angle)
+            val py = cy + pr * sin(angle)
+
+            drawCircle(
+                color = dotColor.copy(alpha = dotAlpha * 0.35f),
+                radius = dotR * 2.2f,
+                center = Offset(px, py)
+            )
+            drawCircle(
+                color = dotColor.copy(alpha = dotAlpha.coerceAtMost(0.95f)),
+                radius = dotR,
+                center = Offset(px, py)
+            )
+        }
+
+        // 4. Inner counter-rotating elliptical particle orbit (subtle 3D feel)
+        val innerCount = 10
+        val innerSpinAngle = -spinInner * twoPi * (1f + 0.45f * thinkMix)
+        val tiltRad = 0.38f + 0.22f * thinkMix
+        val cosT = cos(tiltRad)
+        val sinT = sin(tiltRad)
+        val rx = r * 1.24f
+        val ry = r * (0.64f + 0.12f * breath)
+        for (i in 0 until innerCount) {
+            val t = (i.toFloat() / innerCount) * twoPi + innerSpinAngle
+            val ex = rx * cos(t)
+            val ey = ry * sin(t)
+            val px = cx + ex * cosT - ey * sinT
+            val py = cy + ex * sinT + ey * cosT
+            val depth = (sin(t) + 1f) * 0.5f // 0 back, 1 front
+            val dotR = baseR * (0.018f + 0.022f * depth)
+            val alpha = (0.16f + 0.62f * depth) * (0.55f + 0.45f * activeMix)
+            val color = if (i % 2 == 0) IceCyan else Color.White
+
+            drawCircle(
+                color = primaryAccent.copy(alpha = alpha * 0.32f),
+                radius = dotR * 2.1f,
+                center = Offset(px, py)
+            )
+            drawCircle(
+                color = color.copy(alpha = alpha.coerceAtMost(0.95f)),
+                radius = dotR,
+                center = Offset(px, py)
+            )
+        }
+
+        // 5. Crisp orbital rings & dynamic scanning arcs (stronger while thinking/listening)
+        drawCircle(
+            color = secondaryAccent.copy(alpha = (0.24f + 0.28f * breath) * intensity),
+            radius = r * 1.26f,
+            center = center,
+            style = Stroke(width = baseR * 0.020f, cap = StrokeCap.Round)
+        )
+        drawCircle(
+            color = primaryAccent.copy(alpha = (0.40f + 0.38f * breath) * intensity),
+            radius = r * 1.07f,
+            center = center,
+            style = Stroke(width = baseR * (0.028f + 0.012f * listenMix), cap = StrokeCap.Round)
+        )
+
+        val arcOuterSize = Size(r * 2.52f, r * 2.52f)
+        val arcOuterTopLeft = Offset(cx - r * 1.26f, cy - r * 1.26f)
+        val outerDeg = spinInner * 360f
+        val arcBoost = 0.35f + 0.65f * (activeMix * 0.6f + thinkMix * 0.4f).coerceAtMost(1f)
+        drawArc(
+            color = primaryAccent.copy(alpha = (0.68f * arcBoost).coerceAtMost(0.95f)),
+            startAngle = outerDeg,
+            sweepAngle = 58f + 26f * thinkMix,
+            useCenter = false,
+            topLeft = arcOuterTopLeft,
+            size = arcOuterSize,
+            style = Stroke(width = baseR * 0.042f, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = Color.White.copy(alpha = (0.52f * arcBoost).coerceAtMost(0.88f)),
+            startAngle = outerDeg + 180f,
+            sweepAngle = 42f + 22f * thinkMix,
+            useCenter = false,
+            topLeft = arcOuterTopLeft,
+            size = arcOuterSize,
+            style = Stroke(width = baseR * 0.032f, cap = StrokeCap.Round)
+        )
+
+        val arcInnerSize = Size(r * 1.84f, r * 1.84f)
+        val arcInnerTopLeft = Offset(cx - r * 0.92f, cy - r * 0.92f)
+        val innerDeg = -spinOuter * 360f * 1.5f
+        drawArc(
+            color = secondaryAccent.copy(alpha = (0.52f + 0.35f * thinkMix) * intensity),
+            startAngle = innerDeg,
+            sweepAngle = 72f + 30f * listenMix,
+            useCenter = false,
+            topLeft = arcInnerTopLeft,
+            size = arcInnerSize,
+            style = Stroke(width = baseR * 0.030f, cap = StrokeCap.Round)
+        )
+
+        // 6. Multi-layered luminous orb core
+        drawCircle(
+            color = Color.White.copy(alpha = (0.28f + 0.36f * breath) * intensity),
+            radius = r * 0.91f,
+            center = center,
+            style = Stroke(width = baseR * 0.016f, cap = StrokeCap.Round)
+        )
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.96f),
+                    primaryAccent.copy(alpha = (0.86f + 0.10f * activeMix).coerceAtMost(0.98f)),
+                    secondaryAccent.copy(alpha = 0.62f * intensity),
+                    VioletGlow.copy(alpha = 0.22f * intensity),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = r * 0.90f
+            ),
+            radius = r * 0.90f,
+            center = center
+        )
+
+        // Subtle off-center plasma sheen for 3D glass depth
+        val sheenCenter = Offset(cx - r * 0.22f, cy - r * 0.24f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.85f + 0.12f * breath),
+                    IceCyan.copy(alpha = 0.42f * intensity),
+                    Color.Transparent
+                ),
+                center = sheenCenter,
+                radius = r * 0.56f
+            ),
+            radius = r * 0.56f,
+            center = sheenCenter
+        )
+
+        // Intense breathing core hotspot
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White,
+                    Color.White.copy(alpha = 0.72f + 0.20f * breath),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = r * (0.32f + 0.08f * breath)
+            ),
+            radius = r * (0.32f + 0.08f * breath),
+            center = center
+        )
+
+        // Specular rim arc (premium glass-orb highlight)
+        drawArc(
+            color = Color.White.copy(alpha = 0.52f + 0.18f * breath),
+            startAngle = 205f,
+            sweepAngle = 55f,
+            useCenter = false,
+            topLeft = Offset(cx - r * 0.78f, cy - r * 0.78f),
+            size = Size(r * 1.56f, r * 1.56f),
+            style = Stroke(width = baseR * 0.022f, cap = StrokeCap.Round)
         )
     }
 }

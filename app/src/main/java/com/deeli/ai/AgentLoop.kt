@@ -1,6 +1,7 @@
 package com.deeli.ai
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.util.Locale
@@ -37,9 +38,15 @@ object AgentLoop {
         "place order",
         "transfer",
         "send money",
+        "send",
         "subscribe",
         "book now",
+        "confirm",
+        "continue",
+        "proceed",
+        "withdraw",
         "paisa", "jazzcash", "easypaisa", "kharid", "submit",
+        "bhejein", "adayeegi",
         "ادائیگی",
         "آرڈر"
     )
@@ -117,12 +124,16 @@ object AgentLoop {
 
                 val screenRaw = try {
                     service.dumpScreen()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     ""
                 }
                 val screenText = screenRaw.take(MAX_SCREEN_CHARS)
                 val currentPkg = try {
                     service.currentPackage()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     ""
                 }
@@ -137,6 +148,8 @@ object AgentLoop {
 
                 val aiRaw = try {
                     GeminiClient.askRaw(apiKey, SYSTEM_PROMPT, userPrompt)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     parseFailCount++
                     val err = "AI se rabta nahi ho saka (koshish $parseFailCount/$MAX_PARSE_FAILS)."
@@ -223,6 +236,8 @@ object AgentLoop {
                             } else {
                                 false
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             false
                         }
@@ -248,6 +263,8 @@ object AgentLoop {
                         } else {
                             val ok = try {
                                 service.typeText(parsed.text)
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
                                 false
                             }
@@ -258,6 +275,8 @@ object AgentLoop {
                     "scroll_down" -> {
                         val ok = try {
                             service.scrollForward()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             false
                         }
@@ -267,6 +286,8 @@ object AgentLoop {
                     "scroll_up" -> {
                         val ok = try {
                             service.scrollBackward()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             false
                         }
@@ -276,6 +297,8 @@ object AgentLoop {
                     "back" -> {
                         val ok = try {
                             service.goBack()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             false
                         }
@@ -285,6 +308,8 @@ object AgentLoop {
                     "home" -> {
                         val ok = try {
                             service.goHome()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             false
                         }
@@ -298,6 +323,8 @@ object AgentLoop {
                         } else {
                             val result = try {
                                 CommandEngine.tryLocalCommand(context, "$appName kholo")
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
                                 null
                             }
@@ -323,6 +350,8 @@ object AgentLoop {
             val limitMsg = "Max $MAX_STEPS steps mukammal ho gaye, kaam poora nahi ho saka."
             safeStatus(onStatus, limitMsg)
             limitMsg
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             val errMsg = "Agent chalate waqt aik masla aa gaya. Barah-e-karam dobara koshish karein."
             safeStatus(onStatus, errMsg)
@@ -453,6 +482,8 @@ object AgentLoop {
     private fun safeStatus(onStatus: (String) -> Unit, message: String) {
         try {
             onStatus(message)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
         }
     }
@@ -460,6 +491,8 @@ object AgentLoop {
     private suspend fun safeConfirm(confirm: suspend (String) -> Boolean, message: String): Boolean {
         return try {
             confirm(message)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }

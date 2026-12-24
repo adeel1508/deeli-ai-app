@@ -477,7 +477,11 @@ private fun DeeliMainScreen(
             var replyText = ""
             try {
                 val localResult = try {
-                    CommandEngine.tryLocalCommand(context, text)
+                    withContext(Dispatchers.IO) {
+                        CommandEngine.tryLocalCommand(context, text)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     CommandEngine.Result(false, "")
                 }
@@ -952,7 +956,9 @@ private fun DeeliMainScreen(
         ) {
             GlowingOrb(
                 active = listening || loading,
-                modifier = Modifier.size(170.dp)
+                modifier = Modifier.size(170.dp),
+                listening = listening,
+                thinking = loading
             )
         }
 
