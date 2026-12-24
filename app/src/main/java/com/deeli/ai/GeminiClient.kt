@@ -26,8 +26,9 @@ object GeminiClient {
     private const val READ_TIMEOUT_MS = 15_000
     private const val MAX_FLASHCARDS = 8
 
-    private const val DEFAULT_SYSTEM_INSTRUCTION =
-        "Tum Deeli AI ho, Adeel ke phone ka assistant. Hamesha Roman Urdu me jawab do. Jawab chhota rakho: aam tor par 1-3 jumle, sirf jab Adeel tafseel mange to lamba jawab do. Seedhi baat karo, fazool muqaddima nahi."
+    private fun defaultSystemInstruction(): String =
+        "You are Deeli AI, a phone assistant. Reply in the same language the user uses: English for English, Roman Urdu for Roman Urdu, Urdu for Urdu script. Keep replies short (1-3 sentences) unless detail is asked. " +
+            Greeting.systemNote("there")
 
     private const val FLASHCARD_SYSTEM_INSTRUCTION =
         "Tum sirf valid JSON array return karte ho. Kisi bhi tarah ka markdown, explanation, heading ya extra text mat likho. Bilkul 8 flashcards Roman Urdu mein banao. Format sirf yeh hoga: [{\"q\":\"Sawal\",\"a\":\"Mukhtasir aur wazeh jawab\"}]."
@@ -37,20 +38,36 @@ object GeminiClient {
         data class Failure(val message: String) : ApiResult()
     }
 
+    suspend fun askWithModel(
+        apiKey: String,
+        model: String,
+        history: List<Pair<String, String>>,
+        userMessage: String,
+        systemInstruction: String
+    ): String = askInternal(apiKey, model, history, userMessage, systemInstruction)
+
     suspend fun ask(
         apiKey: String,
         history: List<Pair<String, String>>,
         userMessage: String
+    ): String = askInternal(apiKey, MODEL, history, userMessage, defaultSystemInstruction())
+
+    private suspend fun askInternal(
+        apiKey: String,
+        model: String,
+        history: List<Pair<String, String>>,
+        userMessage: String,
+        systemInstruction: String
     ): String = withContext(Dispatchers.IO) {
         try {
             val cleanKey = apiKey.trim()
             if (cleanKey.isEmpty()) {
-                return@withContext "API key nahi lagi hui. Upar Settings me ja kar apni Gemini API key paste karo, phir main jawab dunga."
+                return@withContext "No API key saved. Open Settings and paste your API key, then I can reply."
             }
 
             val cleanMessage = userMessage.trim()
             if (cleanMessage.isEmpty()) {
-                return@withContext "Meharbani karke apna sawal ya paigham likhein."
+                return@withContext "Please type your question or message."
             }
 
             val contents = JSONArray()
@@ -70,14 +87,14 @@ object GeminiClient {
             }
             contents.addTurn("user", JSONObject().put("text", cleanMessage))
 
-            when (val result = executeGenerateContent(cleanKey, DEFAULT_SYSTEM_INSTRUCTION, contents)) {
+            when (val result = executeGenerateContent(cleanKey, systemInstruction, contents, model = model)) {
                 is ApiResult.Success -> result.text
                 is ApiResult.Failure -> result.message
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            "Kuch ghalat ho gaya. Meharbani karke dobara koshish karein."
+            "Something went wrong. Please try again."
         }
     }
 
@@ -117,21 +134,21 @@ object GeminiClient {
         try {
             val cleanKey = apiKey.trim()
             if (cleanKey.isEmpty()) {
-                return@withContext "API key nahi lagi hui. Upar Settings me ja kar apni Gemini API key paste karo, phir main jawab dunga."
+                return@withContext "No API key saved. Open Settings and paste your API key, then I can reply."
             }
 
             val cleanMimeType = mimeType.trim()
             if (cleanMimeType.isEmpty()) {
-                return@withContext "File ki qism (MIME type) sahi nahi hai."
+                return@withContext "The file type is not supported."
             }
 
             val cleanBase64 = sanitizeBase64(base64Data)
             if (cleanBase64.isEmpty()) {
-                return@withContext "File ka data khaali ya ghalat hai. Dobara upload karke koshish karein."
+                return@withContext "The file data is empty or invalid. Please try again."
             }
 
             val cleanQuestion = question.trim().ifEmpty {
-                "Is file ka khulasa aur ahem nukta Roman Urdu mein samjha dein."
+                "Summarize this file and its key points."
             }
 
             val inlineDataPart = JSONObject().put(
@@ -152,14 +169,14 @@ object GeminiClient {
                     .put("parts", parts)
             )
 
-            when (val result = executeGenerateContent(cleanKey, DEFAULT_SYSTEM_INSTRUCTION, contents, maxOutputTokens = 1500)) {
+            when (val result = executeGenerateContent(cleanKey, defaultSystemInstruction(), contents, maxOutputTokens = 1500)) {
                 is ApiResult.Success -> result.text
                 is ApiResult.Failure -> result.message
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            "File parhne ke dauran masla aa gaya. Meharbani karke dobara koshish karein."
+            "Could not read the file. Please try again."
         }
     }
 
@@ -196,7 +213,8 @@ object GeminiClient {
         apiKey: String,
         systemInstructionText: String,
         contents: JSONArray,
-        maxOutputTokens: Int = 700
+        maxOutputTokens: Int = 700,
+        model: String = MODEL
     ): ApiResult {
         var connection: HttpURLConnection? = null
         return try {
@@ -219,7 +237,7 @@ object GeminiClient {
             )
 
             val requestBytes = payload.toString().toByteArray(StandardCharsets.UTF_8)
-            val url = URL(ENDPOINT)
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
@@ -246,22 +264,22 @@ object GeminiClient {
             }
 
             if (statusCode !in 200..299) {
-                return ApiResult.Failure(mapHttpError(statusCode, responseText))
+                return ApiResult.Failure(mapHttpError(statusCode, responseText, model))
             }
 
             parseSuccessResponse(responseText)
         } catch (_: SocketTimeoutException) {
-            ApiResult.Failure("Server ne waqt par jawab nahi diya (timeout). Internet check karke dobara koshish karein.")
+            ApiResult.Failure("The server timed out. Check your internet and try again.")
         } catch (_: UnknownHostException) {
-            ApiResult.Failure("Internet connection maujood nahi hai. Meharbani karke apna network check karein.")
+            ApiResult.Failure("No internet connection. Please check your network.")
         } catch (_: ConnectException) {
-            ApiResult.Failure("Server se raabta nahi ho saka. Meharbani karke dobara koshish karein.")
+            ApiResult.Failure("Could not reach the server. Please try again.")
         } catch (_: JSONException) {
-            ApiResult.Failure("Jawab ko samajhne mein masla aa gaya. Meharbani karke dobara koshish karein.")
+            ApiResult.Failure("Could not understand the reply. Please try again.")
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            ApiResult.Failure("Network ya request mein masla aa gaya. Meharbani karke dobara koshish karein.")
+            ApiResult.Failure("Network or request problem. Please try again.")
         } finally {
             try {
                 connection?.disconnect()
@@ -272,7 +290,7 @@ object GeminiClient {
 
     private fun parseSuccessResponse(responseText: String): ApiResult {
         if (responseText.isBlank()) {
-            return ApiResult.Failure("AI ki taraf se khaali jawab mila. Dobara koshish karein.")
+            return ApiResult.Failure("The AI returned an empty reply. Please try again.")
         }
 
         val root = JSONObject(responseText)
@@ -280,9 +298,9 @@ object GeminiClient {
         if (candidates == null || candidates.length() == 0) {
             val blockReason = root.optJSONObject("promptFeedback")?.optString("blockReason", "") ?: ""
             return if (blockReason.isNotEmpty()) {
-                ApiResult.Failure("Safety policy ki wajah se is sawal ka jawab nahi diya ja saka ($blockReason).")
+                ApiResult.Failure("This request was blocked by safety policy ($blockReason).")
             } else {
-                ApiResult.Failure("AI ne koi jawab nahi diya. Apna sawal dobara likh kar koshish karein.")
+                ApiResult.Failure("The AI did not reply. Please try again.")
             }
         }
 
@@ -291,9 +309,9 @@ object GeminiClient {
         if (parts == null || parts.length() == 0) {
             val finishReason = firstCandidate?.optString("finishReason", "") ?: ""
             return if (finishReason.equals("SAFETY", ignoreCase = true)) {
-                ApiResult.Failure("Safety policy ki wajah se yeh jawab roka gaya hai.")
+                ApiResult.Failure("This reply was blocked by safety policy.")
             } else {
-                ApiResult.Failure("AI ka jawab khaali tha. Meharbani karke dobara koshish karein.")
+                ApiResult.Failure("The AI reply was empty. Please try again.")
             }
         }
 
@@ -315,23 +333,23 @@ object GeminiClient {
         return if (finalText.isNotEmpty()) {
             ApiResult.Success(finalText)
         } else {
-            ApiResult.Failure("AI ne parhne ke qabil jawab nahi diya. Dobara koshish karein.")
+            ApiResult.Failure("The AI reply was unreadable. Please try again.")
         }
     }
 
-    private fun mapHttpError(statusCode: Int, errorBody: String): String {
+    private fun mapHttpError(statusCode: Int, errorBody: String, model: String = MODEL): String {
         val serverMessage = extractServerErrorMessage(errorBody)
         return when (statusCode) {
             400 -> if (serverMessage.contains("API key", ignoreCase = true)) {
-                "API key durust nahi hai. Meharbani karke sahi Gemini API key darj karein."
+                "The API key is not valid. Please enter a correct Gemini API key in Settings."
             } else {
-                "Request ghalat thi ya file support nahi hoti. Meharbani karke dobara check karein."
+                "The request was invalid or the file is not supported."
             }
-            401, 403 -> "API key ghalat hai ya is model tak rasai ki ijazat nahi hai."
-            404 -> "Model ya endpoint nahi mila ($MODEL). Meharbani karke configuration check karein."
-            429 -> "Request limit poori ho gayi hai. Thori der intezar karke dobara koshish karein."
-            in 500..599 -> "Gemini server mein aarzi masla hai. Meharbani karke kuch der baad koshish karein."
-            else -> "Server se error mila (Code $statusCode). Meharbani karke dobara koshish karein."
+            401, 403 -> "The API key is wrong or has no access to this model. Check Settings or switch provider."
+            404 -> "Model not found ($model). Please choose another model in Settings."
+            429 -> "Rate limit reached. Wait a little, or switch provider in Settings."
+            in 500..599 -> "Gemini server problem. Please try again shortly, or switch provider in Settings."
+            else -> "Server error (code $statusCode). Please try again."
         }
     }
 

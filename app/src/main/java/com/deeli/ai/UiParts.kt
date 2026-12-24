@@ -13,6 +13,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -167,7 +169,11 @@ fun FeatureCards(
     onMobile: () -> Unit,
     onAccessibility: () -> Unit,
     onDocument: () -> Unit,
-    onStudy: () -> Unit
+    onStudy: () -> Unit,
+    onHistory: () -> Unit = {},
+    onReminders: () -> Unit = {},
+    onAccount: () -> Unit = {},
+    onSettings: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -176,12 +182,20 @@ fun FeatureCards(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FeatureCard("Mobile Control", "Bol kar phone chalao", onMobile, Modifier.weight(1f))
-            FeatureCard("Accessibility", "Screen parh kar kaam karo", onAccessibility, Modifier.weight(1f))
+            FeatureCard("Mobile Control", "Control your phone by voice", onMobile, Modifier.weight(1f))
+            FeatureCard("Accessibility", "Reads screen, taps for you", onAccessibility, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FeatureCard("Document Scan", "PDF ya tasveer par sawal", onDocument, Modifier.weight(1f))
-            FeatureCard("Study", "Flashcards aur parhai", onStudy, Modifier.weight(1f))
+            FeatureCard("Document Scan", "Ask about a PDF or photo", onDocument, Modifier.weight(1f))
+            FeatureCard("Study", "Flashcards and study help", onStudy, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FeatureCard("History", "Your past chats", onHistory, Modifier.weight(1f))
+            FeatureCard("Reminders", "Alarms and reminders", onReminders, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FeatureCard("Account", "Login and your keys", onAccount, Modifier.weight(1f))
+            FeatureCard("AI Provider", "Gemini, Groq, OpenRouter", onSettings, Modifier.weight(1f))
         }
     }
 }
@@ -261,7 +275,7 @@ fun SettingsDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                 )
-                Text("Awaaz chunein", color = CyanGlow, fontWeight = FontWeight.SemiBold)
+                Text("Voice (Gemini TTS)", color = CyanGlow, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     voices.forEach { v ->
                         val sel = selectedVoice == v
@@ -280,7 +294,7 @@ fun SettingsDialog(
                     }
                 }
                 OutlinedButton(onClick = onAccessibility, modifier = Modifier.fillMaxWidth()) {
-                    Text("Accessibility ijazat dein", color = CyanGlow)
+                    Text("Accessibility permission", color = CyanGlow)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -315,12 +329,12 @@ fun SettingsDialog(
         },
         confirmButton = {
             Button(onClick = { onSave(key, selectedVoice) }) {
-                Text("Mehfooz karo", color = NavyBg)
+                Text("Save", color = NavyBg)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Band karo", color = CyanGlow)
+                Text("Close", color = CyanGlow)
             }
         }
     )
@@ -330,13 +344,13 @@ fun SettingsDialog(
 fun ConfirmDialog(message: String, onYes: () -> Unit, onNo: () -> Unit) {
     AlertDialog(
         onDismissRequest = onNo,
-        title = { Text("Tayyari?", color = Color.White) },
+        title = { Text("Confirm action?", color = Color.White) },
         text = { Text(message, color = Color.White) },
         confirmButton = {
-            Button(onClick = onYes) { Text("Haan, karo", color = NavyBg) }
+            Button(onClick = onYes) { Text("Yes, do it", color = NavyBg) }
         },
         dismissButton = {
-            TextButton(onClick = onNo) { Text("Nahi, roko", color = CyanGlow) }
+            TextButton(onClick = onNo) { Text("No, stop", color = CyanGlow) }
         }
     )
 }
@@ -349,9 +363,9 @@ fun FlashcardsDialog(cards: List<Pair<String, String>>, onDismiss: () -> Unit) {
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Flashcards", color = Color.White) },
-            text = { Text("Abhi koi card nahi hai.", color = Color.White) },
+            text = { Text("No cards yet.", color = Color.White) },
             confirmButton = {
-                TextButton(onClick = onDismiss) { Text("Band karo", color = CyanGlow) }
+                TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) }
             }
         )
         return
@@ -381,7 +395,7 @@ fun FlashcardsDialog(cards: List<Pair<String, String>>, onDismiss: () -> Unit) {
                         )
                     }
                 }
-                Text("Card tap karke flip karo", color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center)
+                Text("Tap the card to flip it", color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -393,7 +407,7 @@ fun FlashcardsDialog(cards: List<Pair<String, String>>, onDismiss: () -> Unit) {
                         },
                         enabled = cards.size > 1
                     ) {
-                        Text("Pichla", color = CyanGlow)
+                        Text("Previous", color = CyanGlow)
                     }
                     OutlinedButton(
                         onClick = {
@@ -402,13 +416,13 @@ fun FlashcardsDialog(cards: List<Pair<String, String>>, onDismiss: () -> Unit) {
                         },
                         enabled = cards.size > 1
                     ) {
-                        Text("Agla", color = CyanGlow)
+                        Text("Next", color = CyanGlow)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Band karo", color = CyanGlow) }
+            TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) }
         }
     )
 }
@@ -421,27 +435,250 @@ fun AccessibilityGuideDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Accessibility ijazat", color = Color.White) },
+        title = { Text("Accessibility permission", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Android bahir se install ki hui app ko pehle rokta hai, is liye \"Restricted setting\" aata hai. Yeh aik dafa karna hai:",
+                    "Android blocks sideloaded apps at first, so you may see \"Restricted setting\". This is a one-time step:",
                     color = Color.White, fontSize = 14.sp
                 )
-                Text("1. Neeche \"App Info kholo\" dabao", color = CyanGlow, fontSize = 14.sp)
-                Text("2. Upar right corner par ⋮ (teen nuqte) dabao", color = CyanGlow, fontSize = 14.sp)
-                Text("3. \"Allow restricted settings\" chuno aur ijazat do", color = CyanGlow, fontSize = 14.sp)
-                Text("4. Phir \"Accessibility settings\" me ja kar Deeli AI On karo", color = CyanGlow, fontSize = 14.sp)
+                Text("1. Tap \"Open App Info\" below", color = CyanGlow, fontSize = 14.sp)
+                Text("2. Tap the ⋮ menu at the top right", color = CyanGlow, fontSize = 14.sp)
+                Text("3. Choose \"Allow restricted settings\"", color = CyanGlow, fontSize = 14.sp)
+                Text("4. Then open Accessibility settings and turn Deeli AI on", color = CyanGlow, fontSize = 14.sp)
                 OutlinedButton(onClick = onOpenAppInfo, modifier = Modifier.fillMaxWidth()) {
-                    Text("App Info kholo", color = CyanGlow)
+                    Text("Open App Info", color = CyanGlow)
                 }
                 OutlinedButton(onClick = onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
-                    Text("Accessibility settings kholo", color = CyanGlow)
+                    Text("Open Accessibility settings", color = CyanGlow)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Band karo", color = CyanGlow) }
+            TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) }
         }
+    )
+}
+
+@Composable
+private fun ChipRow(options: List<String>, selected: String, onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { opt ->
+                    val sel = opt == selected
+                    Surface(
+                        color = if (sel) CyanGlow else CardBg,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.clickable { onPick(opt) }
+                    ) {
+                        Text(opt, color = if (sel) NavyBg else Color.White, fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecretField(label: String, value: String, onChange: (String) -> Unit, password: Boolean = true) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = CyanGlow, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        BasicTextField(
+            value = value, onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(CardBg).padding(12.dp),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+            singleLine = true, cursorBrush = SolidColor(CyanGlow),
+            visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text)
+        )
+    }
+}
+
+@Composable
+fun ProviderSettingsDialog(
+    provider: AiProvider, model: String, keyPools: Map<AiProvider, List<ProviderKey>>,
+    voice: String, bubbleOn: Boolean, testResult: String,
+    onDismiss: () -> Unit,
+    onSave: (AiProvider, String, Map<AiProvider, List<ProviderKey>>, String) -> Unit,
+    onTest: (AiProvider, ProviderKey, String, (String) -> Unit) -> Unit,
+    onAccessibility: () -> Unit, onBubbleToggle: () -> Unit
+) {
+    var selProvider by remember { mutableStateOf(provider) }
+    var selModel by remember { mutableStateOf(model) }
+    var pools by remember { mutableStateOf(keyPools) }
+    var selVoice by remember { mutableStateOf(voice) }
+    var newLabel by remember { mutableStateOf("") }
+    var newKey by remember { mutableStateOf("") }
+    val currentKeys = pools[selProvider].orEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings", color = Color.White) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            ) {
+                Text("AI Provider", color = CyanGlow, fontWeight = FontWeight.SemiBold)
+                ChipRow(AiProvider.values().map { it.displayName }, selProvider.displayName) { name ->
+                    selProvider = AiProvider.values().first { it.displayName == name }
+                    selModel = selProvider.defaultModel
+                }
+                Text("Model (free)", color = CyanGlow, fontWeight = FontWeight.SemiBold)
+                ChipRow(selProvider.freeModels, selModel) { selModel = it }
+                Text("${selProvider.displayName} API keys (add more than one; if one hits its limit, the next is used automatically)",
+                    color = CyanGlow, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                if (currentKeys.isEmpty()) Text("No key yet for ${selProvider.displayName}.", color = Color.Gray, fontSize = 13.sp)
+                currentKeys.forEachIndexed { index, pk ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${pk.label}  ${pk.masked}  •  ${pk.status}",
+                            color = if (pk.status == "Working") Color.White else Color(0xFFFCA5A5), fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                onTest(selProvider, pk, selModel) { status ->
+                                    val updated = currentKeys.toMutableList()
+                                    updated[index] = pk.copy(status = status,
+                                        cooldownUntil = if (status == "Limit reached") System.currentTimeMillis() + 3600000L else 0L)
+                                    pools = pools + (selProvider to updated)
+                                }
+                            }) { Text("Test", color = CyanGlow, fontSize = 12.sp) }
+                            OutlinedButton(onClick = {
+                                pools = pools + (selProvider to currentKeys.filterIndexed { i, _ -> i != index })
+                            }) { Text("Remove", color = CyanGlow, fontSize = 12.sp) }
+                        }
+                    }
+                }
+                SecretField("Label (e.g. My key, Brother key)", newLabel, { newLabel = it }, password = false)
+                SecretField("New ${selProvider.displayName} API key", newKey, { newKey = it })
+                OutlinedButton(onClick = {
+                    if (newKey.isNotBlank()) {
+                        val label = newLabel.ifBlank { "Key " + (currentKeys.size + 1) }
+                        pools = pools + (selProvider to currentKeys + ProviderKey(label, newKey.trim()))
+                        newKey = ""; newLabel = ""
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Add key", color = CyanGlow) }
+                if (testResult.isNotBlank()) Text(testResult, color = Color.White, fontSize = 13.sp)
+                Text("Voice (Gemini TTS, needs a Gemini key)", color = CyanGlow, fontWeight = FontWeight.SemiBold)
+                ChipRow(listOf("Charon", "Puck", "Fenrir"), selVoice) { selVoice = it }
+                OutlinedButton(onClick = onAccessibility, modifier = Modifier.fillMaxWidth()) {
+                    Text("Accessibility permission", color = CyanGlow)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Floating bubble", color = Color.White)
+                    Surface(color = if (bubbleOn) CyanGlow else CardBg, shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.width(56.dp).height(30.dp).clickable { onBubbleToggle() }) {
+                        Box(modifier = Modifier.fillMaxSize().padding(3.dp),
+                            contentAlignment = if (bubbleOn) Alignment.CenterEnd else Alignment.CenterStart) {
+                            Box(modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp))
+                                .background(if (bubbleOn) NavyBg else Color.Gray))
+                        }
+                    }
+                }
+                Text("Keys are encrypted on this phone, linked to your account, and only the last 4 characters are shown. A key that hits its limit rests for 1 hour while other keys keep working.",
+                    color = Color.Gray, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                var finalPools = pools
+                if (newKey.isNotBlank()) {
+                    val label = newLabel.ifBlank { "Key " + (currentKeys.size + 1) }
+                    finalPools = pools + (selProvider to currentKeys + ProviderKey(label, newKey.trim()))
+                }
+                onSave(selProvider, selModel, finalPools, selVoice)
+            }) { Text("Save", color = NavyBg) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) } }
+    )
+}
+
+@Composable
+fun AccountDialog(
+    account: Account?, message: String,
+    onDismiss: () -> Unit,
+    onLogin: (String, String) -> Unit,
+    onRegister: (String, String, String) -> Unit,
+    onLogout: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var registerMode by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Account", color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (account != null) {
+                    Text("Logged in as ${account.name}", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(account.email, color = CyanGlow, fontSize = 13.sp)
+                    Text("Your API keys, voice and history are saved with this account on this phone. Next login brings them back automatically.",
+                        color = Color.Gray, fontSize = 12.sp)
+                    OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
+                        Text("Log out", color = CyanGlow)
+                    }
+                } else {
+                    Text(if (registerMode) "Create your account" else "Log in", color = Color.White, fontWeight = FontWeight.Bold)
+                    if (registerMode) SecretField("Name", name, { name = it }, password = false)
+                    SecretField("Email", email, { email = it }, password = false)
+                    SecretField("Password", password, { password = it })
+                    if (message.isNotBlank()) Text(message, color = Color(0xFFFCA5A5), fontSize = 13.sp)
+                    Button(onClick = {
+                        if (registerMode) onRegister(name, email, password) else onLogin(email, password)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (registerMode) "Create account" else "Log in", color = NavyBg)
+                    }
+                    TextButton(onClick = { registerMode = !registerMode }) {
+                        Text(if (registerMode) "Already have an account? Log in" else "New here? Create account", color = CyanGlow)
+                    }
+                    Text("Guest mode works without login. Cloud sync across phones needs a Firebase project (coming in a later version); for now your account and keys stay encrypted on this phone.",
+                        color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) } }
+    )
+}
+
+@Composable
+fun HistoryDialog(history: List<Pair<String, String>>, onDismiss: () -> Unit, onClear: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Chat History", color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())) {
+                if (history.isEmpty()) Text("No saved chats yet.", color = Color.White)
+                history.takeLast(40).forEach { (role, text) ->
+                    Text((if (role == "user") "You: " else "Deeli: ") + text,
+                        color = if (role == "user") CyanGlow else Color.White, fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClear) { Text("Clear", color = CyanGlow) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) } }
+    )
+}
+
+@Composable
+fun RemindersDialog(reminders: List<String>, onDismiss: () -> Unit, onAdd: (String) -> Unit, onClear: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reminders", color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (reminders.isEmpty()) Text("No reminders yet. Say: \"Remind me to call Ali\" or add one below.", color = Color.White, fontSize = 13.sp)
+                reminders.forEach { Text("• $it", color = CyanGlow, fontSize = 14.sp) }
+                SecretField("New reminder", text, { text = it }, password = false)
+                Button(onClick = { if (text.isNotBlank()) { onAdd(text.trim()); text = "" } },
+                    modifier = Modifier.fillMaxWidth()) { Text("Add reminder", color = NavyBg) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClear) { Text("Clear all", color = CyanGlow) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = CyanGlow) } }
     )
 }

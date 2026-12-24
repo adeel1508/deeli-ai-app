@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Deeli AI</string>
-    <string name="accessibility_description">Deeli AI ko screen parhne aur aap ke kehne par button dabane, likhne aur scroll karne ki ijazat deta hai. Password field par kabhi nahi likhta, paisa/order ka aakhri button aap se poochh kar dabata hai.</string>
+    <string name="accessibility_description">Lets Deeli AI read the screen and, on your command, tap buttons, type and scroll. It never types in password fields and always asks before any final payment or order button.</string>
 </resources>

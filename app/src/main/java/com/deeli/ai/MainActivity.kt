@@ -97,19 +97,7 @@ private const val DEFAULT_VOICE = "Charon"
 
 private val STOP_WORDS = setOf("bas", "stop", "ruko", "band karo")
 
-private fun greetingByHour(): String {
-    val hour = try {
-        Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    } catch (_: Throwable) {
-        12
-    }
-    return when (hour) {
-        in 5..11 -> "Subah bakhair, Adeel"
-        in 12..16 -> "Dopahar bakhair, Adeel"
-        in 17..19 -> "Shaam bakhair, Adeel"
-        else -> "Shab bakhair, Adeel"
-    }
-}
+private fun greetingByHour(name: String = "Adeel"): String = Greeting.now(name)
 
 private fun buildMergedHistory(messages: List<ChatMessage>): List<Pair<String, String>> {
     val merged = ArrayList<Pair<String, String>>()
@@ -165,16 +153,16 @@ private fun hasRecordAudioPermission(context: Context): Boolean {
 
 private fun speechErrorMessage(error: Int): String {
     return when (error) {
-        SpeechRecognizer.ERROR_AUDIO -> "Audio mein masla aya."
-        SpeechRecognizer.ERROR_CLIENT -> "Speech client masla."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic ki ijazat zaroori hai."
+        SpeechRecognizer.ERROR_AUDIO -> "Audio problem."
+        SpeechRecognizer.ERROR_CLIENT -> "Speech client problem."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is needed."
         SpeechRecognizer.ERROR_NETWORK,
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error aya."
-        SpeechRecognizer.ERROR_NO_MATCH -> "Kuch samajh nahi aya."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic masroof hai."
-        SpeechRecognizer.ERROR_SERVER -> "Server error aya."
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Awaz nahi mili."
-        else -> "Sunne mein masla aya."
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error."
+        SpeechRecognizer.ERROR_NO_MATCH -> "I did not catch that."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Microphone is busy."
+        SpeechRecognizer.ERROR_SERVER -> "Server error."
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard."
+        else -> "Listening problem."
     }
 }
 
@@ -285,7 +273,7 @@ private fun DeeliMainScreen(
 
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var inputText by remember { mutableStateOf("") }
-    var statusText by remember { mutableStateOf("Tayyar hoon") }
+    var statusText by remember { mutableStateOf("Ready") }
     var listening by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var continuousMode by remember { mutableStateOf(false) }
@@ -310,9 +298,55 @@ private fun DeeliMainScreen(
         )
     }
     var bubbleOn by remember { mutableStateOf(OverlayService.isRunning) }
-    var greeting by remember { mutableStateOf(greetingByHour()) }
+    var account by remember { mutableStateOf(AccountStore.currentAccount(context)) }
+    val accountEmail = account?.email ?: "guest"
+    var provider by remember { mutableStateOf(AiProvider.GEMINI) }
+    var model by remember { mutableStateOf(AiProvider.GEMINI.defaultModel) }
+    var keyPools by remember { mutableStateOf(mapOf<AiProvider, List<ProviderKey>>()) }
+    var testResult by remember { mutableStateOf("") }
+    var accountMessage by remember { mutableStateOf("") }
+    var savedHistory by remember { mutableStateOf(listOf<Pair<String, String>>()) }
+    var reminders by remember { mutableStateOf(listOf<String>()) }
+    var greeting by remember { mutableStateOf(greetingByHour(account?.name ?: "Adeel")) }
+
+    fun loadAccountData(email: String) {
+        val pools = AiProvider.values().associateWith { prov ->
+            KeyPool.load(context, email, prov)
+        }.toMutableMap()
+        if (email == "guest" && pools[AiProvider.GEMINI].isNullOrEmpty()) {
+            val legacy = SecureKeyStore.getKey(context).orEmpty()
+            if (legacy.isNotBlank()) pools[AiProvider.GEMINI] = listOf(ProviderKey("Key 1", legacy))
+        }
+        keyPools = pools
+        apiKey = pools[AiProvider.GEMINI]?.firstOrNull()?.key.orEmpty()
+        provider = try {
+            AiProvider.valueOf(AccountStore.getAccountValue(context, email, "provider") ?: "GEMINI")
+        } catch (_: Throwable) { AiProvider.GEMINI }
+        model = AccountStore.getAccountValue(context, email, "model") ?: provider.defaultModel
+        voiceName = AccountStore.getAccountValue(context, email, "voice") ?: voiceName
+        try { voiceEngine?.setVoice(voiceName) } catch (_: Throwable) {}
+        savedHistory = (AccountStore.getAccountValue(context, email, "history") ?: "")
+            .lines().filter { it.contains("\t") }
+            .map { val i = it.indexOf('\t'); it.substring(0, i) to it.substring(i + 1) }
+        reminders = (AccountStore.getAccountValue(context, email, "reminders") ?: "")
+            .lines().filter { it.isNotBlank() }
+        greeting = greetingByHour(account?.name ?: "Adeel")
+    }
+
+    fun persistHistory() {
+        val tail = messages.takeLast(40).joinToString("\n") {
+            (if (it.fromUser) "user" else "model") + "\t" + it.text.replace("\n", " ")
+        }
+        AccountStore.saveAccountValue(context, accountEmail, "history", tail)
+        savedHistory = messages.takeLast(40).map { (if (it.fromUser) "user" else "model") to it.text }
+    }
+
+    LaunchedEffect(account?.email) { loadAccountData(accountEmail) }
 
     var showSettings by remember { mutableStateOf(false) }
+    var showAccount by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
     var showAccessibilityGuide by remember { mutableStateOf(false) }
     var showStudyDialog by remember { mutableStateOf(false) }
     var studyTopic by remember { mutableStateOf("") }
@@ -329,7 +363,7 @@ private fun DeeliMainScreen(
 
     LaunchedEffect(resumeRefreshTrigger) {
         bubbleOn = OverlayService.isRunning
-        greeting = greetingByHour()
+        greeting = greetingByHour(account?.name ?: "Adeel")
     }
 
     LaunchedEffect(messages.size) {
@@ -375,7 +409,9 @@ private fun DeeliMainScreen(
         val engine = voiceEngine
         if (voiceEnabled && engine != null && reply.isNotBlank()) {
             try {
-                engine.speak(apiKey, reply)
+                val sentences = reply.split(Regex("(?<=[.!?۔])\\s+")).filter { it.isNotBlank() }
+                if (sentences.size <= 1) engine.speak(apiKey, reply)
+                else for (sentence in sentences) engine.speak(apiKey, sentence)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -421,8 +457,8 @@ private fun DeeliMainScreen(
                 voiceEngine?.stop()
             } catch (_: Throwable) {
             }
-            messages.add(ChatMessage(fromUser = false, text = "Theek hai, main ruk gaya."))
-            statusText = "Ruk gaya"
+            messages.add(ChatMessage(fromUser = false, text = "Okay, I stopped."))
+            statusText = "Stopped"
             return
         }
 
@@ -433,7 +469,7 @@ private fun DeeliMainScreen(
         replyJob?.cancel()
         replyJob = scope.launch {
             loading = true
-            statusText = "Soch raha hoon..."
+            statusText = "Thinking..."
             var replyText = ""
             try {
                 val localResult = try {
@@ -444,7 +480,7 @@ private fun DeeliMainScreen(
 
                 replyText = when {
                     localResult.needsAgent -> {
-                        statusText = "Agent kaam kar raha hai..."
+                        statusText = "Agent is working..."
                         if (localResult.reply.isNotBlank()) {
                             messages.add(ChatMessage(fromUser = false, text = localResult.reply))
                         }
@@ -475,30 +511,31 @@ private fun DeeliMainScreen(
                                 }
                             }
                             )
-                        } ?: "Kaam me bohat dair ho gayi, main ruk gaya hoon. Dobara koshish karo."
+                        } ?: "That took too long, so I stopped. Please try again."
                     }
 
                     localResult.handled -> localResult.reply
 
-                    apiKey.isBlank() ->
-                        "API key nahi lagi hui. Upar Settings me ja kar apni Gemini API key paste karo, phir main jawab dunga."
+                    keyPools.values.all { it.isEmpty() } ->
+                        "No API key saved. Open Settings and add a free key (Gemini, Groq or OpenRouter), then I can reply."
 
-                    else -> withTimeoutOrNull(25_000L) {
-                        GeminiClient.ask(apiKey, historySnapshot, text)
-                    } ?: "Jawab me dair ho gayi. Internet check karke dobara bolo."
+                    else -> withTimeoutOrNull(60_000L) {
+                        KeyPool.chatWithFallback(context, accountEmail, provider, model, historySnapshot, text, account?.name ?: "Adeel")
+                    } ?: "The reply took too long. Check your internet and try again."
                 }
             } catch (e: CancellationException) {
                 loading = false
                 throw e
             } catch (_: Throwable) {
-                replyText = "Kuch ghalat ho gaya. Dobara koshish karein."
+                replyText = "Something went wrong. Please try again."
             } finally {
                 loading = false
             }
 
             if (replyText.isNotBlank()) {
-                statusText = if (continuousMode) "Sun raha hoon..." else "Tayyar hoon"
+                statusText = if (continuousMode) "Listening..." else "Ready"
                 messages.add(ChatMessage(fromUser = false, text = replyText))
+                persistHistory()
                 try {
                     speakReplyIfEnabled(replyText)
                 } catch (_: CancellationException) {
@@ -506,9 +543,9 @@ private fun DeeliMainScreen(
                 } catch (_: Throwable) {
                 }
             } else {
-                val errText = "Jawab nahi mila. Internet ya API key check karke dobara bolo."
+                val errText = "No reply received. Check your internet or API key and try again."
                 messages.add(ChatMessage(fromUser = false, text = errText))
-                statusText = if (continuousMode) "Sun raha hoon..." else "Tayyar hoon"
+                statusText = if (continuousMode) "Listening..." else "Ready"
                 try {
                     speakReplyIfEnabled(errText)
                 } catch (_: CancellationException) {
@@ -525,7 +562,7 @@ private fun DeeliMainScreen(
     startListeningHolder[0] = startFn@{
         if (!hasRecordAudioPermission(context)) {
             listening = false
-            statusText = "Mic ki ijazat zaroori hai."
+            statusText = "Microphone permission is needed."
             return@startFn
         }
         val available = try {
@@ -535,7 +572,7 @@ private fun DeeliMainScreen(
         }
         if (!available) {
             listening = false
-            statusText = "Is phone par speech recognition available nahi."
+            statusText = "Speech recognition is not available on this phone."
             return@startFn
         }
 
@@ -551,12 +588,12 @@ private fun DeeliMainScreen(
             onRegisterRecognizer(sr)
             lastPartial = ""
             listening = true
-            statusText = "Sun raha hoon..."
+            statusText = "Listening..."
 
             sr.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     if (getActiveRecognizer() !== sr) return
-                    statusText = "Boliye, sun raha hoon..."
+                    statusText = "Listening, please speak..."
                 }
 
                 override fun onBeginningOfSpeech() = Unit
@@ -565,7 +602,7 @@ private fun DeeliMainScreen(
 
                 override fun onEndOfSpeech() {
                     if (getActiveRecognizer() !== sr) return
-                    statusText = "Samajh raha hoon..."
+                    statusText = "Understanding..."
                 }
 
                 override fun onError(error: Int) {
@@ -634,7 +671,7 @@ private fun DeeliMainScreen(
                     } else if (continuousMode) {
                         scheduleRestartListening(SPEECH_RETRY_DELAY_MS)
                     } else {
-                        statusText = "Kuch samajh nahi aya."
+                        statusText = "I did not catch that."
                     }
                 }
 
@@ -655,7 +692,7 @@ private fun DeeliMainScreen(
             listening = false
             lastPartial = ""
             onDestroyRecognizer()
-            statusText = "Mic start nahi ho saka."
+            statusText = "Could not start the microphone."
         }
     }
 
@@ -670,8 +707,8 @@ private fun DeeliMainScreen(
             }
         } else {
             pendingMicStart = false
-            statusText = "Mic ki ijazat zaroori hai."
-            showToast("Mic ki ijazat zaroori hai.")
+            statusText = "Microphone permission is needed."
+            showToast("Microphone permission is needed.")
         }
     }
 
@@ -682,7 +719,7 @@ private fun DeeliMainScreen(
         replyJob?.cancel()
         replyJob = scope.launch {
             loading = true
-            statusText = "Document parh raha hoon..."
+            statusText = "Reading document..."
             var replyToSpeak = ""
             try {
                 val mimeType = try {
@@ -697,14 +734,14 @@ private fun DeeliMainScreen(
 
                 when {
                     tooLarge -> {
-                        val msg = "File bohot bari hai. Meharbani karke 5 MB se chhoti file chunein."
-                        statusText = "File size zyada hai"
+                        val msg = "File is too large. Please choose a file under 5 MB."
+                        statusText = "File too large"
                         messages.add(ChatMessage(fromUser = false, text = msg))
                         replyToSpeak = msg
                     }
 
                     bytes == null || bytes.isEmpty() -> {
-                        val msg = "File parhi nahi ja saki. Dobara koshish karein."
+                        val msg = "Could not read the file. Please try again."
                         statusText = "File error"
                         messages.add(ChatMessage(fromUser = false, text = msg))
                         replyToSpeak = msg
@@ -719,15 +756,15 @@ private fun DeeliMainScreen(
                             }
                         }
                         if (base64.isEmpty()) {
-                            val msg = "File process nahi ho saki. Dobara koshish karein."
+                            val msg = "Could not process the file. Please try again."
                             statusText = "File error"
                             messages.add(ChatMessage(fromUser = false, text = msg))
                             replyToSpeak = msg
                         } else {
-                            messages.add(ChatMessage(fromUser = true, text = "Document bheja ($mimeType)"))
-                            val question = "Is document ya tasveer ka aasan aur mukhtasir khulasa Roman Urdu mein batao."
+                            messages.add(ChatMessage(fromUser = true, text = "Sent a document ($mimeType)"))
+                            val question = "Summarize this document or image briefly, in the language I usually use."
                             val summary = GeminiClient.askAboutFile(apiKey, mimeType, base64, question)
-                            statusText = "Khulasa tayyar"
+                            statusText = "Summary ready"
                             messages.add(ChatMessage(fromUser = false, text = summary))
                             replyToSpeak = summary
                         }
@@ -736,8 +773,8 @@ private fun DeeliMainScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                val msg = "File parhne mein masla aya. Dobara koshish karein."
-                statusText = "File masla"
+                val msg = "Problem reading the file. Please try again."
+                statusText = "File problem"
                 messages.add(ChatMessage(fromUser = false, text = msg))
                 replyToSpeak = msg
             } finally {
@@ -764,7 +801,7 @@ private fun DeeliMainScreen(
                 audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             } catch (_: Throwable) {
                 pendingMicStart = false
-                statusText = "Permission request nahi khul saki."
+                statusText = "Could not open the permission request."
             }
         }
     }
@@ -785,7 +822,7 @@ private fun DeeliMainScreen(
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             context.startActivity(intent)
         } catch (_: Throwable) {
-            showToast("App Info nahi khul saka.")
+            showToast("Could not open App Info.")
         }
     }
 
@@ -796,7 +833,7 @@ private fun DeeliMainScreen(
             }
             context.startActivity(intent)
         } catch (_: Throwable) {
-            showToast("Accessibility settings nahi khul sakin.")
+            showToast("Could not open Accessibility settings.")
         }
     }
 
@@ -812,19 +849,19 @@ private fun DeeliMainScreen(
                 context.startActivity(intent)
                 bubbleOn = false
                 showSettings = false
-                showToast("Pehle floating bubble permission on karein.")
+                showToast("First allow the floating bubble permission.")
             } else if (OverlayService.isRunning) {
                 OverlayService.stop(context)
                 bubbleOn = false
-                statusText = "Floating bubble band"
+                statusText = "Floating bubble off"
             } else {
                 OverlayService.start(context)
                 bubbleOn = true
-                statusText = "Floating bubble chalu"
+                statusText = "Floating bubble on"
             }
         } catch (_: Throwable) {
             bubbleOn = OverlayService.isRunning
-            showToast("Bubble toggle nahi ho saka.")
+            showToast("Could not toggle the bubble.")
         }
     }
 
@@ -835,7 +872,7 @@ private fun DeeliMainScreen(
                 retryCount = 0
                 startListeningHolder[0].invoke()
             } else {
-                statusText = "Mic ki ijazat zaroori hai."
+                statusText = "Microphone permission is needed."
             }
         }
     }
@@ -902,7 +939,7 @@ private fun DeeliMainScreen(
         ) {
             GlowingOrb(
                 active = listening || loading,
-                modifier = Modifier.size(260.dp)
+                modifier = Modifier.size(170.dp)
             )
         }
 
@@ -911,7 +948,7 @@ private fun DeeliMainScreen(
             onMobile = {
                 if (listening) {
                     stopListeningInternal()
-                    statusText = "Ruk gaya"
+                    statusText = "Stopped"
                 } else {
                     val missing = arrayOf(
                         Manifest.permission.CALL_PHONE,
@@ -939,7 +976,7 @@ private fun DeeliMainScreen(
                 if (!isAccessibilityEnabled(context)) {
                     showAccessibilityGuide = true
                 } else {
-                    val msg = "Accessibility pehle se chalu hai."
+                    val msg = "Accessibility is already on."
                     statusText = msg
                     addAssistantMessage(msg, speak = false)
                 }
@@ -948,13 +985,17 @@ private fun DeeliMainScreen(
                 try {
                     documentLauncher.launch(arrayOf("application/pdf", "image/*"))
                 } catch (_: Throwable) {
-                    showToast("File picker nahi khul saka.")
+                    showToast("Could not open the file picker.")
                 }
             },
             onStudy = {
                 studyTopic = ""
                 showStudyDialog = true
-            }
+            },
+            onHistory = { showHistory = true },
+            onReminders = { showReminders = true },
+            onAccount = { accountMessage = ""; showAccount = true },
+            onSettings = { testResult = ""; showSettings = true }
         )
 
         // Status text
@@ -991,7 +1032,7 @@ private fun DeeliMainScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Lagatar mode", color = Color.White, fontSize = 13.sp)
+                Text(text = "Continuous mode", color = Color.White, fontSize = 13.sp)
                 Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = continuousMode,
@@ -1013,7 +1054,7 @@ private fun DeeliMainScreen(
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Awaz", color = Color.White, fontSize = 13.sp)
+                Text(text = "Voice", color = Color.White, fontSize = 13.sp)
                 Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = voiceEnabled,
@@ -1056,7 +1097,7 @@ private fun DeeliMainScreen(
                     .clickable {
                         if (listening) {
                             stopListeningInternal()
-                            statusText = "Ruk gaya"
+                            statusText = "Stopped"
                         } else {
                             requestOrStartListening()
                         }
@@ -1066,7 +1107,7 @@ private fun DeeliMainScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (listening) "Ruko" else "Mic",
+                        text = if (listening) "Stop" else "Mic",
                         color = if (listening) Color.White else NavyBg,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
@@ -1080,7 +1121,7 @@ private fun DeeliMainScreen(
                 modifier = Modifier.weight(1f),
                 placeholder = {
                     Text(
-                        text = "Paigham likhein...",
+                        text = "Type a message...",
                         color = Color.White.copy(alpha = 0.5f),
                         fontSize = 14.sp
                     )
@@ -1123,7 +1164,7 @@ private fun DeeliMainScreen(
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Text(text = "Bhejo", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(text = "Send", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
         }
     }
@@ -1137,38 +1178,106 @@ private fun DeeliMainScreen(
     }
 
     if (showSettings) {
-        SettingsDialog(
-            initialKey = apiKey,
-            voice = voiceName,
-            bubbleOn = bubbleOn,
+        ProviderSettingsDialog(
+            provider = provider, model = model, keyPools = keyPools,
+            voice = voiceName, bubbleOn = bubbleOn, testResult = testResult,
             onDismiss = { showSettings = false },
-            onSave = { newKey, newVoice ->
-                val trimmedKey = newKey.trim()
-                val trimmedVoice = newVoice.trim().ifEmpty { DEFAULT_VOICE }
-                try {
-                    SecureKeyStore.saveKey(context, trimmedKey)
-                    apiKey = trimmedKey
-                } catch (_: Throwable) {
-                }
-                try {
-                    voiceEngine?.setVoice(trimmedVoice)
-                    voiceName = trimmedVoice
-                } catch (_: Throwable) {
-                }
+            onSave = { newProvider, newModel, newPools, newVoice ->
+                provider = newProvider; model = newModel; keyPools = newPools
+                apiKey = newPools[AiProvider.GEMINI]?.firstOrNull()?.key.orEmpty()
+                newPools.forEach { (prov, list) -> KeyPool.save(context, accountEmail, prov, list) }
+                AccountStore.saveAccountValue(context, accountEmail, "provider", newProvider.name)
+                AccountStore.saveAccountValue(context, accountEmail, "model", newModel)
+                AccountStore.saveAccountValue(context, accountEmail, "voice", newVoice)
+                try { voiceEngine?.setVoice(newVoice); voiceName = newVoice } catch (_: Throwable) {}
                 showSettings = false
-                statusText = "Settings mehfooz ho gayin."
-                showToast("Settings mehfooz ho gayin.")
+                statusText = "Settings saved."
+                showToast("Settings saved.")
+            },
+            onTest = { prov, pk, mdl, onStatus ->
+                testResult = "Testing " + pk.label + " (" + pk.masked + ")..."
+                scope.launch {
+                    val result = withTimeoutOrNull(20_000L) { AiProviders.testKey(prov, pk.key, mdl) }
+                        ?: "Test timed out. Check internet and try again."
+                    testResult = pk.label + " (" + pk.masked + "): " + result
+                    onStatus(when {
+                        result.startsWith("OK") -> "Working"
+                        result.contains("429") || result.contains("limit", true) -> "Limit reached"
+                        result.contains("401") || result.contains("403") || result.contains("key", true) -> "Invalid"
+                        else -> pk.status
+                    })
+                }
             },
             onAccessibility = {
                 showSettings = false
-                if (!isAccessibilityEnabled(context)) {
-                    showAccessibilityGuide = true
-                } else {
-                    showToast("Accessibility pehle se chalu hai.")
+                if (!isAccessibilityEnabled(context)) showAccessibilityGuide = true
+                else showToast("Accessibility is already on.")
+            },
+            onBubbleToggle = { handleBubbleToggle() }
+        )
+    }
+
+    if (showAccount) {
+        AccountDialog(
+            account = account, message = accountMessage,
+            onDismiss = { showAccount = false },
+            onLogin = { email, password ->
+                scope.launch(Dispatchers.IO) {
+                    val result = AccountStore.login(context, email, password)
+                    withContext(Dispatchers.Main) {
+                        result.onSuccess { account = it; accountMessage = ""; showToast("Welcome, " + it.name) }
+                            .onFailure { accountMessage = it.message ?: "Login failed." }
+                    }
                 }
             },
-            onBubbleToggle = {
-                handleBubbleToggle()
+            onRegister = { name, email, password ->
+                scope.launch(Dispatchers.IO) {
+                    val result = AccountStore.register(context, name.trim(), email, password)
+                    withContext(Dispatchers.Main) {
+                        result.onSuccess {
+                            // Carry guest keys/settings into the new account once.
+                            AiProvider.values().forEach { prov ->
+                                val guestKeys = KeyPool.load(context, "guest", prov)
+                                if (guestKeys.isNotEmpty() && KeyPool.load(context, it.email, prov).isEmpty()) {
+                                    KeyPool.save(context, it.email, prov, guestKeys)
+                                }
+                            }
+                            account = it; accountMessage = ""; showToast("Account created. Welcome, " + it.name)
+                        }.onFailure { accountMessage = it.message ?: "Could not create account." }
+                    }
+                }
+            },
+            onLogout = {
+                AccountStore.logout(context)
+                account = null
+                showAccount = false
+                statusText = "Logged out. Guest mode."
+            }
+        )
+    }
+
+    if (showHistory) {
+        HistoryDialog(
+            history = savedHistory,
+            onDismiss = { showHistory = false },
+            onClear = {
+                AccountStore.saveAccountValue(context, accountEmail, "history", "")
+                savedHistory = emptyList(); messages.clear()
+            }
+        )
+    }
+
+    if (showReminders) {
+        RemindersDialog(
+            reminders = reminders,
+            onDismiss = { showReminders = false },
+            onAdd = { item ->
+                reminders = reminders + item
+                AccountStore.saveAccountValue(context, accountEmail, "reminders", reminders.joinToString("\n"))
+            },
+            onClear = {
+                reminders = emptyList()
+                AccountStore.saveAccountValue(context, accountEmail, "reminders", "")
             }
         )
     }
@@ -1191,7 +1300,7 @@ private fun DeeliMainScreen(
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = {
                             Text(
-                                text = "Maslan: Photosynthesis, Pakistan History...",
+                                text = "e.g. Photosynthesis, Pakistan history...",
                                 color = Color.White.copy(alpha = 0.5f),
                                 fontSize = 13.sp
                             )
@@ -1214,31 +1323,31 @@ private fun DeeliMainScreen(
                     onClick = {
                         val topic = studyTopic.trim()
                         if (topic.isEmpty()) {
-                            showToast("Topic likhein.")
+                            showToast("Type a topic first.")
                             return@Button
                         }
                         showStudyDialog = false
                         replyJob?.cancel()
                         replyJob = scope.launch {
                             loading = true
-                            statusText = "Flashcards bana raha hoon..."
+                            statusText = "Making flashcards..."
                             var errorToSpeak = ""
                             try {
                                 val cards = GeminiClient.makeFlashcards(apiKey, topic)
                                 if (cards.isNotEmpty()) {
-                                    statusText = "${cards.size} flashcards tayyar hain"
+                                    statusText = "${cards.size} flashcards ready"
                                     flashcards = cards
                                 } else {
-                                    val msg = "Flashcards nahi ban sake. API key ya topic check karein."
-                                    statusText = "Flashcards masla"
+                                    val msg = "Could not make flashcards. Check your API key or topic."
+                                    statusText = "Flashcard problem"
                                     messages.add(ChatMessage(fromUser = false, text = msg))
                                     errorToSpeak = msg
                                 }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Throwable) {
-                                val msg = "Flashcards banane mein masla aya."
-                                statusText = "Flashcards masla"
+                                val msg = "Problem making flashcards."
+                                statusText = "Flashcard problem"
                                 messages.add(ChatMessage(fromUser = false, text = msg))
                                 errorToSpeak = msg
                             } finally {
@@ -1259,12 +1368,12 @@ private fun DeeliMainScreen(
                         contentColor = NavyBg
                     )
                 ) {
-                    Text(text = "Banao", fontWeight = FontWeight.Bold)
+                    Text(text = "Create", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showStudyDialog = false }) {
-                    Text(text = "Band karo", color = CyanGlow)
+                    Text(text = "Close", color = CyanGlow)
                 }
             }
         )

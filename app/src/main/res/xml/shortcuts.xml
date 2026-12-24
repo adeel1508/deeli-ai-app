@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="talk" android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="Talk to Deeli"
+        android:shortcutLongLabel="Talk to Deeli AI">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.deeli.ai"
+            android:targetClass="com.deeli.ai.MainActivity">
+            <extra android:name="start_listening" android:value="true" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
