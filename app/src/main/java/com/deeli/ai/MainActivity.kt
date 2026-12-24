@@ -469,6 +469,8 @@ private fun DeeliMainScreen(
         val engine = voiceEngine
         if (voiceEnabled && engine != null && reply.isNotBlank()) {
             speaking = true
+            // Awaz bante waqt status saaf dikhe, khamoshi me intezar na lage.
+            statusText = "Awaz ban rahi hai..."
             try {
                 // Server mode: male Charon voice from the server, no key needed.
                 // Own-keys mode: Charon via own Gemini key. Device voice is last
@@ -482,7 +484,7 @@ private fun DeeliMainScreen(
                             "Mardana awaz ke liye Account se login karo — jawab screen par hai."
                         else
                             "Mardana awaz nahi mili — jawab screen par hai."
-                    VoiceEngine.SpeakResult.CHARON -> Unit
+                    VoiceEngine.SpeakResult.CHARON -> statusText = "Ready"
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -520,7 +522,9 @@ private fun DeeliMainScreen(
         if (text.isEmpty()) return
 
         cancelRetryJob()
-        messages.add(ChatMessage(fromUser = true, text = text))
+        // Bubble me hamesha Roman Urdu (offline transcript Devanagari hota
+        // hai); processing asal text par hi hoti hai.
+        messages.add(ChatMessage(fromUser = true, text = CommandEngine.displayRoman(text)))
 
         val normalized = CommandEngine.normalizeCommand(text)
         if (normalized in STOP_WORDS) {

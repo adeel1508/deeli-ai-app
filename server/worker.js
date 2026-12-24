@@ -252,14 +252,17 @@ export default {
         if (!auth) return json({ error: 'Unauthorized' }, 401, corsHeaders);
 
         const body = await request.json();
-        const { text, voice } = body;
+        const { text, voice, forceProvider } = body;
         if (!text || typeof text !== 'string' || text.length > 600) return json({ error: 'Text too long (max 600 chars)' }, 400, corsHeaders);
         const maleVoice = ['Charon','Puck','Fenrir'].includes(voice) ? voice : 'Charon';
+        // Diagnostic: login wala user kisi aik provider ko force karke test
+        // kar sakta hai (maslan Groq fallback). Limit aur auth wahi rehte hain.
+        const forced = ['gemini','edge','groq'].includes(forceProvider) ? forceProvider : null;
 
         // Cache: aam jumlay (greeting, naam waghera) dobara banane ki zaroorat
         // nahi — limit bachta hai aur awaz foran aati hai.
         const cacheKey = 'ttscache:' + await sha256hex(maleVoice + '|' + text.trim().toLowerCase());
-        const cached = await env.DB.get(cacheKey);
+        const cached = forced ? null : await env.DB.get(cacheKey);
         if (cached) {
           return json({ audioBase64: cached, sampleRate: 24000, cached: true, provider: 'cache' }, 200, corsHeaders);
         }
@@ -281,16 +284,17 @@ export default {
           return json({ audioBase64, sampleRate: 24000, provider }, 200, corsHeaders);
         };
 
-        // 1) Gemini Charon — free limit bohat kam hai, tez requests par 429
-        // aata hai, is liye ruk kar dobara koshish (backoff) lazmi hai.
-        for (let attempt = 0; attempt < 3; attempt++) {
+        // Awaz ki raftaar: Gemini Charon (~5.7s) aur Groq Troy (~2.2s)
+        // dono mardana hain — race karwao, jo pehle aaye wahi chalao,
+        // haarne wale ko abort kar do taake quota zaya na ho.
+        const geminiOnce = async (model, signal) => {
           let retryable = false;
           for (const key of geminiKeys) {
             try {
-              const ttsModel = attempt === 2 ? 'gemini-2.5-pro-preview-tts' : 'gemini-2.5-flash-preview-tts';
-              const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`, {
+              const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+                signal,
                 body: JSON.stringify({
                   contents: [{ role: 'user', parts: [{ text }] }],
                   generationConfig: {
@@ -307,29 +311,70 @@ export default {
               if (!res.ok) continue;
               const data = await res.json();
               const audioData = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-              if (audioData) return ttsSuccess(audioData, 'gemini');
+              if (audioData) return { audio: audioData, retryable: false };
               retryable = true;
             } catch (e) {
+              if (e && e.name === 'AbortError') throw e;
               retryable = true;
-              continue;
             }
           }
-          if (!retryable || attempt === 2) break;
-          await sleep(attempt === 0 ? 1500 : 3000);
-        }
+          return { audio: null, retryable };
+        };
 
         let groqDetail = '';
-        // 2) Edge TTS Urdu mardana awaz (Asad) — muft, key nahi chahiye.
-        try {
+        let raced = false;
+        if (!forced && geminiKeys.length && groqKeys.length) {
+          raced = true;
+          const gCtrl = new AbortController();
+          const qCtrl = new AbortController();
+          try {
+            const winner = await Promise.any([
+              geminiOnce('gemini-2.5-flash-preview-tts', gCtrl.signal).then(r => {
+                if (!r.audio) throw new Error('gemini no audio');
+                qCtrl.abort();
+                return { audio: r.audio, provider: 'gemini' };
+              }),
+              groqTtsPcm(groqKeys[0], text, qCtrl.signal).then(audio => {
+                if (!audio) throw new Error('groq no audio');
+                gCtrl.abort();
+                return { audio, provider: 'groq' };
+              })
+            ]);
+            return ttsSuccess(winner.audio, winner.provider);
+          } catch (e) {
+            groqDetail = 'race: dono fail';
+          }
+        }
+
+        // Race na ho (forced test) ya dono fail hon to purana tartib:
+        // Gemini backoff ke saath (free limit kam hai, 429 par rukna lazmi).
+        if (!raced) {
+          for (let attempt = 0; attempt < 3 && (!forced || forced === 'gemini'); attempt++) {
+            const model = attempt === 2 ? 'gemini-2.5-pro-preview-tts' : 'gemini-2.5-flash-preview-tts';
+            const r = await geminiOnce(model, undefined);
+            if (r.audio) return ttsSuccess(r.audio, 'gemini');
+            if (!r.retryable || attempt === 2) break;
+            await sleep(attempt === 0 ? 1500 : 3000);
+          }
+        } else {
+          // Race fail: aik aur koshish Pro TTS (alag quota) par, backoff ke baad.
+          await sleep(1500);
+          const r = await geminiOnce('gemini-2.5-pro-preview-tts', undefined);
+          if (r.audio) return ttsSuccess(r.audio, 'gemini');
+        }
+
+        // Edge TTS Urdu mardana awaz (Asad) — muft, key nahi chahiye.
+        if (!forced || forced === 'edge') try {
           const edgePcm = await edgeTtsPcm(text);
           if (edgePcm) return ttsSuccess(edgePcm, 'edge');
         } catch (e) {
-          groqDetail = 'edge: ' + (e && e.message ? e.message : 'error');
+          groqDetail += ' | edge: ' + (e && e.message ? e.message : 'error');
         }
 
-        // 3) Groq Orpheus mardana awaz (Troy) — Gemini limit par ho to awaz
-        // band nahi hogi. Female/device awaz kabhi nahi.
-        for (const key of groqKeys) {
+        // Groq Orpheus mardana awaz (Troy). Race me pehli key fail ho chuki
+        // ho to baqi keys azmao. Female/device awaz kabhi nahi.
+        const groqTryKeys = forced === 'groq' ? groqKeys : (raced ? groqKeys.slice(1) : groqKeys);
+        for (const key of (!forced || forced === 'groq') ? groqTryKeys : []) {
           try {
             const pcmBase64 = await groqTtsPcm(key, text);
             if (pcmBase64) return ttsSuccess(pcmBase64, 'groq');
@@ -424,7 +469,7 @@ function sleep(ms) {
 // Groq Orpheus mardana awaz (Troy). Input hadd chhoti hai, is liye jumlay
 // tukron me bhej kar PCM jod dete hain. WAV header hata kar khaalis PCM
 // (24kHz, 16-bit) wapas karte hain — app wahi chalati hai jo Gemini deta hai.
-async function groqTtsPcm(apiKey, text) {
+async function groqTtsPcm(apiKey, text, signal) {
   const chunks = [];
   let rest = text.trim();
   while (rest.length > 180) {
@@ -441,18 +486,25 @@ async function groqTtsPcm(apiKey, text) {
   for (const chunk of chunks) {
     const res = await fetch('https://api.groq.com/openai/v1/audio/speech', {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: 'canopylabs/orpheus-v1-english',
         voice: 'troy',
         input: chunk,
-        response_format: 'wav'
+        response_format: 'wav',
+        // App PCM ko 24kHz par chalati hai; Groq ka default 48kHz hai,
+        // is liye sample_rate lazmi hai warna awaz aadhi raftaar par aayegi.
+        sample_rate: 24000
       })
     });
     if (!res.ok) { const t = await res.text(); throw new Error(res.status + ' ' + t.slice(0, 180)); }
     const wav = new Uint8Array(await res.arrayBuffer());
     const pcm = wavDataChunk(wav);
-    if (!pcm || pcm.length === 0) return null;
+    if (!pcm || pcm.length === 0) {
+      const head = Array.from(wav.subarray(0, 16)).map(b => b.toString(16).padStart(2, '0')).join('');
+      throw new Error('groq audio parse fail len=' + wav.length + ' type=' + (res.headers.get('content-type') || '?') + ' head=' + head);
+    }
     pcmParts.push(pcm);
     total += pcm.length;
   }
@@ -467,7 +519,10 @@ function wavDataChunk(wav) {
   let pos = 12;
   while (pos + 8 <= wav.length) {
     const id = String.fromCharCode(wav[pos], wav[pos + 1], wav[pos + 2], wav[pos + 3]);
-    const size = wav[pos + 4] | (wav[pos + 5] << 8) | (wav[pos + 6] << 16) | (wav[pos + 7] << 24);
+    // Groq streamed WAV bhejta hai: RIFF/data size aksar 0xffffffff hota
+    // hai. Unsigned parho aur file ki hadd par clamp karo, warna size
+    // negative ban kar audio khaali nikalta hai.
+    const size = (wav[pos + 4] | (wav[pos + 5] << 8) | (wav[pos + 6] << 16) | (wav[pos + 7] << 24)) >>> 0;
     if (id === 'data') {
       return wav.subarray(pos + 8, Math.min(wav.length, pos + 8 + size));
     }

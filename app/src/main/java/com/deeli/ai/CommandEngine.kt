@@ -85,7 +85,22 @@ object CommandEngine {
         "तुम्हारा" to "tumhara", "मेरा" to "mera", "कौन" to "kaun", "हो" to "ho",
         "पूरी" to "full", "फुल" to "full", "धीरे" to "slow", "तेज़" to "tez",
         "एक" to "1", "तीन" to "3", "चार" to "4", "पांच" to "5",
-        "छह" to "6", "सात" to "7", "आठ" to "8", "नौ" to "9", "दस" to "10"
+        "छह" to "6", "सात" to "7", "आठ" to "8", "नौ" to "9", "दस" to "10",
+        // Aam jumle display ke liye (bubble me Roman Urdu)
+        "हर" to "har", "वाले" to "wale", "वाला" to "wala", "वाली" to "wali",
+        "तुम" to "tum", "तुमको" to "tumko", "आपको" to "aapko", "मुझे" to "mujhe",
+        "मेरे" to "mere", "मेरी" to "meri", "के" to "ke", "की" to "ki", "का" to "ka",
+        "में" to "me", "से" to "se", "पर" to "par", "और" to "aur", "नहीं" to "nahi",
+        "कैसे" to "kaise", "कब" to "kab", "कहाँ" to "kahan", "कहां" to "kahan",
+        "क्यों" to "kyun", "अच्छा" to "achha", "ठीक" to "theek", "हेलो" to "hello",
+        "सलाम" to "salam", "शुक्रिया" to "shukriya", "बताओ" to "batao",
+        "सकता" to "sakta", "सकते" to "sakte", "चाहिए" to "chahiye",
+        "अभी" to "abhi", "आज" to "aaj", "कल" to "kal", "वक्त" to "waqt",
+        "आप" to "aap", "मैं" to "main", "यह" to "yeh", "वह" to "woh",
+        "कुछ" to "kuch", "सब" to "sab", "बहुत" to "bohat", "ज़रा" to "zara",
+        "जरा" to "zara", "फिर" to "phir", "भी" to "bhi", "तो" to "to",
+        "हूँ" to "hoon", "हूं" to "hoon", "था" to "tha", "थी" to "thi",
+        "रहा" to "raha", "रही" to "rahi", "गया" to "gaya", "आया" to "aaya"
     )
 
     // Urdu script (STT aksar Nastaliq me likhta hai) ko Roman me badlo
@@ -110,6 +125,89 @@ object CommandEngine {
         )
         result = result.map { digits[it] ?: devDigits[it] ?: it }.joinToString("")
         return result.lowercase(Locale.ROOT).trim()
+    }
+
+    // Bubble display: offline (Vosk Hindi) transcript Devanagari me aata hai,
+    // Adeel ko Hindi nahi aati — screen par hamesha Roman Urdu dikhao.
+    // Command processing asal text par hi rehti hai, ye sirf display hai.
+    fun displayRoman(raw: String): String {
+        if (raw.none { it.code in 0x0900..0x097F }) return raw
+        var result = raw
+        val devKeys = URDU_TO_ROMAN.keys
+            .filter { key -> key.any { it.code in 0x0900..0x097F } }
+            .sortedByDescending { it.length }
+        for (key in devKeys) {
+            val replacement = URDU_TO_ROMAN[key] ?: continue
+            result = result.replace(
+                Regex("(?<![\u0600-\u06FF\u0900-\u097F])" + Regex.escape(key) + "(?![\u0600-\u06FF\u0900-\u097F])"),
+                replacement
+            )
+        }
+        // Baqi Devanagari alfaaz generic transliteration se Roman me
+        val sb = StringBuilder()
+        var i = 0
+        while (i < result.length) {
+            if (result[i].code in 0x0900..0x097F) {
+                val start = i
+                while (i < result.length && result[i].code in 0x0900..0x097F) i++
+                sb.append(transliterateDevanagariWord(result.substring(start, i)))
+            } else {
+                sb.append(result[i]); i++
+            }
+        }
+        return sb.toString().replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun transliterateDevanagariWord(word: String): String {
+        val consonants = mapOf(
+            'क' to "k", 'ख' to "kh", 'ग' to "g", 'घ' to "gh", 'ङ' to "ng",
+            'च' to "ch", 'छ' to "chh", 'ज' to "j", 'झ' to "jh", 'ञ' to "ny",
+            'ट' to "t", 'ठ' to "th", 'ड' to "d", 'ढ' to "dh", 'ण' to "n",
+            'त' to "t", 'थ' to "th", 'द' to "d", 'ध' to "dh", 'न' to "n",
+            'प' to "p", 'फ' to "f", 'ब' to "b", 'भ' to "bh", 'म' to "m",
+            'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "w", 'श' to "sh",
+            'ष' to "sh", 'स' to "s", 'ह' to "h"
+        )
+        val nukta = mapOf(
+            'क' to "q", 'ख' to "kh", 'ग' to "gh", 'ज' to "z",
+            'ड' to "r", 'ढ' to "rh", 'फ' to "f"
+        )
+        val matras = mapOf(
+            'ा' to "aa", 'ि' to "i", 'ी' to "ee", 'ु' to "u", 'ू' to "oo",
+            'े' to "e", 'ै' to "ai", 'ो' to "o", 'ौ' to "au", 'ृ' to "ri"
+        )
+        val vowels = mapOf(
+            'अ' to "a", 'आ' to "aa", 'इ' to "i", 'ई' to "ee", 'उ' to "u",
+            'ऊ' to "oo", 'ऋ' to "ri", 'ए' to "e", 'ऐ' to "ai", 'ओ' to "o", 'औ' to "au"
+        )
+        val syllables = word.count { it in consonants || it in vowels }
+        val sb = StringBuilder()
+        var i = 0
+        while (i < word.length) {
+            val c = word[i]
+            when {
+                c.code in 0x0966..0x096F -> { sb.append(c.code - 0x0966); i++ }
+                c == '्' || c == '़' -> i++ // halant/nukta: pehle handle ho chuka
+                c == 'ं' || c == 'ँ' -> { sb.append("n"); i++ }
+                c == 'ः' -> { sb.append("h"); i++ }
+                c in matras -> { sb.append(matras[c]); i++ }
+                c in vowels -> { sb.append(vowels[c]); i++ }
+                c in consonants -> {
+                    val hasNukta = i + 1 < word.length && word[i + 1] == '़'
+                    sb.append(if (hasNukta) nukta[c] ?: consonants[c] else consonants[c])
+                    val nextIdx = if (hasNukta) i + 2 else i + 1
+                    val next = word.getOrNull(nextIdx)
+                    // Inherent 'a': matra/halant se pehle nahi; lafz ke aakhir
+                    // me bhi nahi agar lafz aik se zyada syllable ka hai
+                    // (नाम -> naam, हर -> har).
+                    if (next != null && next != '्' && next !in matras) sb.append("a")
+                    else if (next == null && syllables <= 1) sb.append("a")
+                    i = nextIdx
+                }
+                else -> i++ // ajnabi nishan, chor do
+            }
+        }
+        return sb.toString()
     }
 
     fun tryLocalCommand(context: Context, rawText: String): Result {

@@ -52,13 +52,13 @@ jobs:
           name: deeli-ai-release-apk
           path: app/build/outputs/apk/release/app-release.apk
 
-      - name: Publish APK to GitHub Release v0.8.1
+      - name: Publish APK to GitHub Release v0.8.2
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.8.1.apk
-          if gh release view v0.8.1 >/dev/null 2>&1; then
-            gh release upload v0.8.1 Deeli-AI-v0.8.1.apk --clobber
+          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.8.2.apk
+          if gh release view v0.8.2 >/dev/null 2>&1; then
+            gh release upload v0.8.2 Deeli-AI-v0.8.2.apk --clobber
           else
-            gh release create v0.8.1 Deeli-AI-v0.8.1.apk --title "Deeli AI v0.8.1" --notes "Deeli AI v0.8.1 - awaz fix: server TTS cache + retry + fallback, app me single-chunk awaz, awaz shikayat parser, Facebook naam fix."
+            gh release create v0.8.2 Deeli-AI-v0.8.2.apk --title "Deeli AI v0.8.2" --notes "Deeli AI v0.8.2 - offline transcript bubble me Roman Urdu, awaz race Gemini vs Groq tez provider pehle, awaz status saaf."
           fi
