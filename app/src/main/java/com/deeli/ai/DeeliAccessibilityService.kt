@@ -269,7 +269,9 @@ class DeeliAccessibilityService : AccessibilityService() {
             } catch (_: Throwable) {
                 null
             }
-            if (focused != null && isSafeEditable(focused)) {
+            if (focused != null) {
+                // Focus password/PIN par hai to kahin aur type karna khatarnak hai: ruk jao.
+                if (!isSafeEditable(focused)) return false
                 if (setNodeText(focused, text)) return true
             }
 

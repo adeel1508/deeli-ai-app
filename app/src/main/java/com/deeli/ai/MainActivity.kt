@@ -78,9 +78,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.util.Calendar
 import java.util.Locale
@@ -93,7 +95,7 @@ private const val MAX_HISTORY_TURNS = 20
 private const val EXTRA_START_LISTENING = "start_listening"
 private const val DEFAULT_VOICE = "Charon"
 
-private val STOP_WORDS = setOf("bas", "stop", "ruko")
+private val STOP_WORDS = setOf("bas", "stop", "ruko", "band karo")
 
 private fun greetingByHour(): String {
     val hour = try {
@@ -311,6 +313,7 @@ private fun DeeliMainScreen(
     var greeting by remember { mutableStateOf(greetingByHour()) }
 
     var showSettings by remember { mutableStateOf(false) }
+    var showAccessibilityGuide by remember { mutableStateOf(false) }
     var showStudyDialog by remember { mutableStateOf(false) }
     var studyTopic by remember { mutableStateOf("") }
     var flashcards by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
@@ -406,7 +409,7 @@ private fun DeeliMainScreen(
         cancelRetryJob()
         messages.add(ChatMessage(fromUser = true, text = text))
 
-        val normalized = text.lowercase(Locale.ROOT)
+        val normalized = CommandEngine.normalizeCommand(text)
         if (normalized in STOP_WORDS) {
             continuousMode = false
             retryCount = 0
@@ -446,7 +449,8 @@ private fun DeeliMainScreen(
                             messages.add(ChatMessage(fromUser = false, text = localResult.reply))
                         }
                         val goal = localResult.agentGoal.ifBlank { text }
-                        AgentLoop.run(
+                        withTimeoutOrNull(90_000L) {
+                            AgentLoop.run(
                             context = context,
                             apiKey = apiKey,
                             goal = goal,
@@ -463,19 +467,25 @@ private fun DeeliMainScreen(
                                 try {
                                     deferred.await()
                                 } finally {
-                                    withContext(Dispatchers.Main) {
+                                    withContext(NonCancellable + Dispatchers.Main) {
                                         if (pendingConfirm?.second === deferred) {
                                             pendingConfirm = null
                                         }
                                     }
                                 }
                             }
-                        )
+                            )
+                        } ?: "Kaam me bohat dair ho gayi, main ruk gaya hoon. Dobara koshish karo."
                     }
 
                     localResult.handled -> localResult.reply
 
-                    else -> GeminiClient.ask(apiKey, historySnapshot, text)
+                    apiKey.isBlank() ->
+                        "API key nahi lagi hui. Upar Settings me ja kar apni Gemini API key paste karo, phir main jawab dunga."
+
+                    else -> withTimeoutOrNull(25_000L) {
+                        GeminiClient.ask(apiKey, historySnapshot, text)
+                    } ?: "Jawab me dair ho gayi. Internet check karke dobara bolo."
                 }
             } catch (e: CancellationException) {
                 loading = false
@@ -496,9 +506,17 @@ private fun DeeliMainScreen(
                 } catch (_: Throwable) {
                 }
             } else {
-                statusText = "Tayyar hoon"
-                if (continuousMode) {
-                    scheduleRestartListening(RESTART_AFTER_SPEAK_DELAY_MS)
+                val errText = "Jawab nahi mila. Internet ya API key check karke dobara bolo."
+                messages.add(ChatMessage(fromUser = false, text = errText))
+                statusText = if (continuousMode) "Sun raha hoon..." else "Tayyar hoon"
+                try {
+                    speakReplyIfEnabled(errText)
+                } catch (_: CancellationException) {
+                    return@launch
+                } catch (_: Throwable) {
+                    if (continuousMode) {
+                        scheduleRestartListening(RESTART_AFTER_SPEAK_DELAY_MS)
+                    }
                 }
             }
         }
@@ -759,6 +777,18 @@ private fun DeeliMainScreen(
         requestOrStartListening()
     }
 
+    fun openAppInfo() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+            showToast("App Info nahi khul saka.")
+        }
+    }
+
     fun openAccessibilitySettings() {
         try {
             val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
@@ -872,7 +902,7 @@ private fun DeeliMainScreen(
         ) {
             GlowingOrb(
                 active = listening || loading,
-                modifier = Modifier.size(130.dp)
+                modifier = Modifier.size(260.dp)
             )
         }
 
@@ -907,7 +937,7 @@ private fun DeeliMainScreen(
             },
             onAccessibility = {
                 if (!isAccessibilityEnabled(context)) {
-                    openAccessibilitySettings()
+                    showAccessibilityGuide = true
                 } else {
                     val msg = "Accessibility pehle se chalu hai."
                     statusText = msg
@@ -1016,7 +1046,7 @@ private fun DeeliMainScreen(
         ) {
             Surface(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(72.dp)
                     .clip(CircleShape)
                     .border(
                         width = if (listening) 2.dp else 0.dp,
@@ -1098,6 +1128,14 @@ private fun DeeliMainScreen(
         }
     }
 
+    if (showAccessibilityGuide) {
+        AccessibilityGuideDialog(
+            onOpenAppInfo = { openAppInfo() },
+            onOpenAccessibilitySettings = { openAccessibilitySettings() },
+            onDismiss = { showAccessibilityGuide = false }
+        )
+    }
+
     if (showSettings) {
         SettingsDialog(
             initialKey = apiKey,
@@ -1122,7 +1160,12 @@ private fun DeeliMainScreen(
                 showToast("Settings mehfooz ho gayin.")
             },
             onAccessibility = {
-                openAccessibilitySettings()
+                showSettings = false
+                if (!isAccessibilityEnabled(context)) {
+                    showAccessibilityGuide = true
+                } else {
+                    showToast("Accessibility pehle se chalu hai.")
+                }
             },
             onBubbleToggle = {
                 handleBubbleToggle()

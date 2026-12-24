@@ -52,13 +52,13 @@ jobs:
           name: deeli-ai-release-apk
           path: app/build/outputs/apk/release/app-release.apk
 
-      - name: Publish APK to GitHub Release v0.2.1
+      - name: Publish APK to GitHub Release v0.3.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.2.1.apk
-          if gh release view v0.2.1 >/dev/null 2>&1; then
-            gh release upload v0.2.1 Deeli-AI-v0.2.1.apk --clobber
+          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.3.0.apk
+          if gh release view v0.3.0 >/dev/null 2>&1; then
+            gh release upload v0.3.0 Deeli-AI-v0.3.0.apk --clobber
           else
-            gh release create v0.2.1 Deeli-AI-v0.2.1.apk --title "Deeli AI v0.2.1" --notes "Deeli AI v0.2.1 - stable signing fix (package conflict khatm), mardana insani awaz (Charon), mobile control commands, accessibility agent, lagatar mode, floating bubble, document scan, study flashcards. Note: v0.1 pehle uninstall karni hogi, phir ye install hogi; is ke baad har update smooth hoga."
+            gh release create v0.3.0 Deeli-AI-v0.3.0.apk --title "Deeli AI v0.3.0" --notes "Deeli AI v0.3.0 - Urdu script commands samajhta hai, jawab tez aur timeout ke saath (Soch raha hoon atakna khatm), bara Myra jaisa chamakta orb, accessibility restricted-settings guide app ke andar."
           fi

@@ -22,11 +22,12 @@ object GeminiClient {
     private const val MODEL = "gemini-helium"
     private const val ENDPOINT =
         "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
-    private const val TIMEOUT_MS = 45_000
+    private const val CONNECT_TIMEOUT_MS = 8_000
+    private const val READ_TIMEOUT_MS = 15_000
     private const val MAX_FLASHCARDS = 8
 
     private const val DEFAULT_SYSTEM_INSTRUCTION =
-        "Tum Deeli AI ho, ek madadgar aur samajhdar assistant. Hamesha wazeh, aasan aur qudrati Roman Urdu mein jawab do. Jab zaroori ho to ahem nukta bullet points mein samjhao, lekin fazool lambai se parhez karo. Technical terms ya code ko jahan zaroori ho English mein rakho."
+        "Tum Deeli AI ho, Adeel ke phone ka assistant. Hamesha Roman Urdu me jawab do. Jawab chhota rakho: aam tor par 1-3 jumle, sirf jab Adeel tafseel mange to lamba jawab do. Seedhi baat karo, fazool muqaddima nahi."
 
     private const val FLASHCARD_SYSTEM_INSTRUCTION =
         "Tum sirf valid JSON array return karte ho. Kisi bhi tarah ka markdown, explanation, heading ya extra text mat likho. Bilkul 8 flashcards Roman Urdu mein banao. Format sirf yeh hoga: [{\"q\":\"Sawal\",\"a\":\"Mukhtasir aur wazeh jawab\"}]."
@@ -44,7 +45,7 @@ object GeminiClient {
         try {
             val cleanKey = apiKey.trim()
             if (cleanKey.isEmpty()) {
-                return@withContext "API key maujood nahi hai. Meharbani karke apni Gemini API key darj karein."
+                return@withContext "API key nahi lagi hui. Upar Settings me ja kar apni Gemini API key paste karo, phir main jawab dunga."
             }
 
             val cleanMessage = userMessage.trim()
@@ -54,7 +55,7 @@ object GeminiClient {
 
             val contents = JSONArray()
             var seenUser = false
-            for ((rawRole, rawText) in history) {
+            for ((rawRole, rawText) in history.takeLast(8)) {
                 val text = rawText.trim()
                 if (text.isEmpty()) continue
                 val role = when (rawRole.trim().lowercase(Locale.ROOT)) {
@@ -96,7 +97,7 @@ object GeminiClient {
                 addTurn("user", JSONObject().put("text", cleanPrompt))
             }
 
-            when (val result = executeGenerateContent(cleanKey, systemPrompt.trim(), contents)) {
+            when (val result = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000)) {
                 is ApiResult.Success -> result.text
                 is ApiResult.Failure -> ""
             }
@@ -116,7 +117,7 @@ object GeminiClient {
         try {
             val cleanKey = apiKey.trim()
             if (cleanKey.isEmpty()) {
-                return@withContext "API key maujood nahi hai. Meharbani karke apni Gemini API key darj karein."
+                return@withContext "API key nahi lagi hui. Upar Settings me ja kar apni Gemini API key paste karo, phir main jawab dunga."
             }
 
             val cleanMimeType = mimeType.trim()
@@ -151,7 +152,7 @@ object GeminiClient {
                     .put("parts", parts)
             )
 
-            when (val result = executeGenerateContent(cleanKey, DEFAULT_SYSTEM_INSTRUCTION, contents)) {
+            when (val result = executeGenerateContent(cleanKey, DEFAULT_SYSTEM_INSTRUCTION, contents, maxOutputTokens = 1500)) {
                 is ApiResult.Success -> result.text
                 is ApiResult.Failure -> result.message
             }
@@ -194,7 +195,8 @@ object GeminiClient {
     private fun executeGenerateContent(
         apiKey: String,
         systemInstructionText: String,
-        contents: JSONArray
+        contents: JSONArray,
+        maxOutputTokens: Int = 700
     ): ApiResult {
         var connection: HttpURLConnection? = null
         return try {
@@ -209,13 +211,19 @@ object GeminiClient {
                 )
             }
             payload.put("contents", contents)
+            payload.put(
+                "generationConfig",
+                JSONObject()
+                    .put("temperature", 0.7)
+                    .put("maxOutputTokens", maxOutputTokens)
+            )
 
             val requestBytes = payload.toString().toByteArray(StandardCharsets.UTF_8)
             val url = URL(ENDPOINT)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
                 doInput = true
                 doOutput = true
                 useCaches = false

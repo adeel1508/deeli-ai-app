@@ -44,11 +44,50 @@ object CommandEngine {
         "play store" to listOf("play store", "playstore", "play", "store", "پلے سٹور", "پلے اسٹور", "com.android.vending")
     )
 
+
+    private val URDU_TO_ROMAN: Map<String, String> = mapOf(
+        "واٹس ایپ" to "whatsapp", "یوٹیوب" to "youtube", "فیس بک" to "facebook",
+        "انسٹاگرام" to "instagram", "ٹک ٹاک" to "tiktok", "وائی فائی" to "wifi",
+        "اوپن" to "open", "کھولو" to "kholo", "کھول" to "khol", "چلاؤ" to "chalao",
+        "کرو" to "karo", "کر" to "kar", "سکتے" to "sakte", "ہو" to "ho",
+        "کال" to "call", "ٹارچ" to "torch", "بند" to "band", "آن" to "on",
+        "آف" to "off", "آواز" to "awaz", "بڑھاؤ" to "barhao", "کم" to "kam",
+        "روشنی" to "roshni", "الارم" to "alarm", "ٹائمر" to "timer",
+        "تصویر" to "tasveer", "کیمرہ" to "camera", "پیغام" to "message",
+        "بھیجو" to "bhejo", "واپس" to "wapas", "سکرین" to "screen",
+        "پڑھو" to "parho", "بس" to "bas", "رکو" to "ruko", "سیٹنگ" to "settings",
+        "کروم" to "chrome", "گیلری" to "gallery", "بلوٹوتھ" to "bluetooth",
+        "منٹ" to "minute", "گھنٹے" to "ghante", "بجے" to "baje", "صبح" to "subah",
+        "شام" to "shaam", "رات" to "raat", "فل" to "full", "کو" to "ko",
+        "کے" to "ke", "ہے" to "hai", "نہیں" to "nahi", "کیا" to "kya",
+        "مجھے" to "mujhe", "ذرا" to "zara", "میسج" to "message", "فون" to "phone"
+    )
+
+    // Urdu script (STT aksar Nastaliq me likhta hai) ko Roman me badlo
+    // taake neeche wala Roman parser har command samajh sake.
+    fun normalizeCommand(raw: String): String {
+        var result = raw
+        for ((urdu, roman) in URDU_TO_ROMAN.entries.sortedByDescending { it.key.length }) {
+            // Sirf poora lafz badlo, kisi bare lafz ke andar ka hissa nahi
+            // (maslan "کالج" me "کال" ko call nahi banana).
+            result = result.replace(
+                Regex("(?<![\u0600-\u06FF])" + Regex.escape(urdu) + "(?![\u0600-\u06FF])"),
+                roman
+            )
+        }
+        val digits = mapOf(
+            '۰' to '0', '۱' to '1', '۲' to '2', '۳' to '3', '۴' to '4',
+            '۵' to '5', '۶' to '6', '۷' to '7', '۸' to '8', '۹' to '9'
+        )
+        result = result.map { digits[it] ?: it }.joinToString("")
+        return result.lowercase(Locale.ROOT).trim()
+    }
+
     fun tryLocalCommand(context: Context, rawText: String): Result {
         return try {
             val trimmed = rawText.trim()
             if (trimmed.isEmpty()) return Result(false, "")
-            val text = trimmed.lowercase(Locale.ROOT)
+            val text = normalizeCommand(trimmed)
 
             // 12. Screen read
             if (containsAny(
@@ -100,7 +139,9 @@ object CommandEngine {
             }
 
             // 9. Photo / Camera capture (unless explicitly opening camera app)
-            val wantsOpenWord = containsAny(text, "kholo", "khol do", "khol", "open", "کھولو")
+            val wantsOpenWord = containsAny(text, "kholo", "khol do", "khol", "open", "chalao", "chala do") ||
+                (containsAny(text, "sakte ho", "kar sakte") && APP_ALIASES.keys.any { text.contains(it) } &&
+                    !containsAny(text, "batao", "bare me", "kya hai", "maloomat"))
             if (containsAny(text, "photo", "tasveer", "tasvir", "selfie", "picture", "تصویر") ||
                 (containsAny(text, "camera", "کیمرہ") && !wantsOpenWord)
             ) {
@@ -118,7 +159,7 @@ object CommandEngine {
             }
 
             // 1. Open App
-            if (wantsOpenWord || containsAny(text, "launch", "start app", "chala do", "chalao")) {
+            if (wantsOpenWord || containsAny(text, "launch", "start app")) {
                 return handleOpenApp(context, trimmed, text)
             }
 
@@ -313,7 +354,8 @@ object CommandEngine {
         val stripPhrases = listOf(
             "khol do", "khol dein", "kholo", "khol", "chala do", "chalao",
             "open please", "open", "launch", "start app", "start", "کھولو",
-            "please", "plz", "app", "ko", "zara", "bhai", "ji", "meray liye"
+            "please", "plz", "app", "ko", "zara", "bhai", "ji", "meray liye",
+            "kar sakte ho", "sakte ho", "kar sakte", "kya tum", "kya", "tum", "mujhe", "hai", "kar", "karo", "do"
         )
         for (phrase in stripPhrases) {
             q = q.replace(Regex("""(^|\s)${Regex.escape(phrase)}(\s|$)"""), " ")

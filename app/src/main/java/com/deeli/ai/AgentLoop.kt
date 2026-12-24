@@ -39,7 +39,7 @@ object AgentLoop {
         "send money",
         "subscribe",
         "book now",
-        "paisa",
+        "paisa", "jazzcash", "easypaisa", "kharid", "submit",
         "ادائیگی",
         "آرڈر"
     )
@@ -197,7 +197,7 @@ object AgentLoop {
                     }
 
                     "click" -> {
-                        val indexedLine = if (parsed.target.isBlank() && parsed.index >= 0) {
+                        val indexedLine = if (parsed.index >= 0) {
                             findLineForIndex(screenText, parsed.index)
                         } else {
                             ""
@@ -234,7 +234,7 @@ object AgentLoop {
                     }
 
                     "type" -> {
-                        val indexedLine = if (parsed.target.isBlank() && parsed.index >= 0) {
+                        val indexedLine = if (parsed.index >= 0) {
                             findLineForIndex(screenText, parsed.index)
                         } else {
                             ""

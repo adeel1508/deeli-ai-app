@@ -1,11 +1,14 @@
 package com.deeli.ai
 
 import androidx.compose.animation.core.LinearEasing
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,65 +66,99 @@ val CardBg = Color(0xFF0D1830)
 @Composable
 fun GlowingOrb(active: Boolean, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "orb")
-    val speed = if (active) 700 else 1600
-    val scale by transition.animateFloat(
-        initialValue = 0.82f,
-        targetValue = 1.18f,
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(speed, easing = LinearEasing),
+            animation = tween(if (active) 800 else 2000, easing = EaseInOutCubic),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "scale"
+        label = "pulse"
     )
-    val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
+    val spin by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(speed, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
+            animation = tween(if (active) 3000 else 8000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "alpha"
+        label = "spin"
     )
-    val core by transition.animateFloat(
-        initialValue = 0.6f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(speed / 2, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "core"
-    )
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.size(120.dp)) {
-            val c = center
-            val base = size.minDimension / 2f
-            val rings = listOf(
-                Triple(base * 0.95f * scale, 0.10f, CyanGlow),
-                Triple(base * 0.72f * scale, 0.22f, CyanGlow),
-                Triple(base * 0.5f * scale, 0.35f, VioletGlow),
-                Triple(base * 0.3f * scale, 0.5f, VioletGlow)
-            )
-            for ((r, a, col) in rings) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(col.copy(alpha = a * alpha), col.copy(alpha = 0f)),
-                        center = c,
-                        radius = r
-                    ),
-                    radius = r,
-                    center = c
-                )
-            }
+    val intensity = if (active) 0.65f + 0.35f * pulse else 0.35f + 0.25f * pulse
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val center = Offset(cx, cy)
+        val r = minOf(size.width, size.height) * 0.32f * (1f + 0.05f * pulse)
+
+        // Bahir ka naram glow (violet phir cyan)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(VioletGlow.copy(alpha = 0.38f * intensity), Color.Transparent),
+                center = center, radius = r * 1.55f
+            ),
+            radius = r * 1.55f, center = center
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(CyanGlow.copy(alpha = 0.45f * intensity), Color.Transparent),
+                center = center, radius = r * 1.30f
+            ),
+            radius = r * 1.30f, center = center
+        )
+
+        // Ghoomte hue roshni ke nuqte
+        val particles = 28
+        for (i in 0 until particles) {
+            val angle = (i.toFloat() / particles) * 2f * Math.PI.toFloat() +
+                spin * 2f * Math.PI.toFloat()
+            val pr = r * 1.42f
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White, CyanGlow.copy(alpha = 0.6f * core), Color.Transparent),
-                    center = c,
-                    radius = base * 0.22f * core
-                ),
-                radius = base * 0.22f * core,
-                center = c
+                color = (if (i % 2 == 0) CyanGlow else VioletGlow)
+                    .copy(alpha = (0.20f + 0.45f * pulse) * intensity),
+                radius = r * 0.030f,
+                center = Offset(cx + pr * cos(angle), cy + pr * sin(angle))
             )
         }
+
+        // Chamakte rings
+        drawCircle(
+            color = VioletGlow.copy(alpha = (0.30f + 0.35f * pulse) * intensity),
+            radius = r * 1.28f, center = center,
+            style = Stroke(width = r * 0.022f, cap = StrokeCap.Round)
+        )
+        drawCircle(
+            color = CyanGlow.copy(alpha = (0.45f + 0.45f * pulse) * intensity),
+            radius = r * 1.08f, center = center,
+            style = Stroke(width = r * 0.035f, cap = StrokeCap.Round)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = (0.35f + 0.45f * pulse) * intensity),
+            radius = r * 0.90f, center = center,
+            style = Stroke(width = r * 0.018f, cap = StrokeCap.Round)
+        )
+
+        // Andar ka roshan core: safed -> cyan -> ghayab
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.98f),
+                    CyanGlow.copy(alpha = 0.90f * intensity),
+                    VioletGlow.copy(alpha = 0.35f * intensity),
+                    Color.Transparent
+                ),
+                center = center, radius = r * 0.88f
+            ),
+            radius = r * 0.88f, center = center
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White, Color.White.copy(alpha = 0.55f), Color.Transparent),
+                center = center, radius = r * 0.34f
+            ),
+            radius = r * 0.34f, center = center
+        )
     }
 }
 
@@ -136,12 +176,12 @@ fun FeatureCards(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FeatureCard("Mobile Control", "Apne phone se control karo", onMobile, Modifier.weight(1f))
-            FeatureCard("Accessibility", "Aasan aur accessible tareeqa", onAccessibility, Modifier.weight(1f))
+            FeatureCard("Mobile Control", "Bol kar phone chalao", onMobile, Modifier.weight(1f))
+            FeatureCard("Accessibility", "Screen parh kar kaam karo", onAccessibility, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FeatureCard("Document Scan", "Kagaz scan karke padho", onDocument, Modifier.weight(1f))
-            FeatureCard("Study", "Padhai mein madad karo", onStudy, Modifier.weight(1f))
+            FeatureCard("Document Scan", "PDF ya tasveer par sawal", onDocument, Modifier.weight(1f))
+            FeatureCard("Study", "Flashcards aur parhai", onStudy, Modifier.weight(1f))
         }
     }
 }
@@ -157,9 +197,9 @@ private fun FeatureCard(title: String, subtitle: String, onClick: () -> Unit, mo
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Spacer(Modifier.height(6.dp))
-            Text(subtitle, color = CyanGlow.copy(alpha = 0.8f), fontSize = 12.sp)
+            Text(subtitle, color = CyanGlow.copy(alpha = 0.85f), fontSize = 13.sp)
         }
     }
 }
@@ -364,6 +404,39 @@ fun FlashcardsDialog(cards: List<Pair<String, String>>, onDismiss: () -> Unit) {
                     ) {
                         Text("Agla", color = CyanGlow)
                     }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Band karo", color = CyanGlow) }
+        }
+    )
+}
+
+@Composable
+fun AccessibilityGuideDialog(
+    onOpenAppInfo: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Accessibility ijazat", color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Android bahir se install ki hui app ko pehle rokta hai, is liye \"Restricted setting\" aata hai. Yeh aik dafa karna hai:",
+                    color = Color.White, fontSize = 14.sp
+                )
+                Text("1. Neeche \"App Info kholo\" dabao", color = CyanGlow, fontSize = 14.sp)
+                Text("2. Upar right corner par ⋮ (teen nuqte) dabao", color = CyanGlow, fontSize = 14.sp)
+                Text("3. \"Allow restricted settings\" chuno aur ijazat do", color = CyanGlow, fontSize = 14.sp)
+                Text("4. Phir \"Accessibility settings\" me ja kar Deeli AI On karo", color = CyanGlow, fontSize = 14.sp)
+                OutlinedButton(onClick = onOpenAppInfo, modifier = Modifier.fillMaxWidth()) {
+                    Text("App Info kholo", color = CyanGlow)
+                }
+                OutlinedButton(onClick = onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
+                    Text("Accessibility settings kholo", color = CyanGlow)
                 }
             }
         },
