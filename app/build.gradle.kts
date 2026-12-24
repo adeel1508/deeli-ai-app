@@ -12,10 +12,11 @@ android {
 
     defaultConfig {
         applicationId = "com.deeli.ai"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.7.2"
+        versionCode = 14
+        versionName = "0.8.0"
     }
 
     signingConfigs {
@@ -83,6 +84,10 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    // Offline speech (Vosk) — model pehli dafa app ke andar download hota hai
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

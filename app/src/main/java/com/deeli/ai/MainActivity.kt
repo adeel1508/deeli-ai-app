@@ -404,6 +404,7 @@ private fun DeeliMainScreen(
     var lastPartial by remember { mutableStateOf("") }
     var partialStableJob by remember { mutableStateOf<Job?>(null) }
     var pendingMicStart by remember { mutableStateOf(false) }
+    var offlineSession by remember { mutableStateOf<OfflineSpeech.Session?>(null) }
 
     val startListeningHolder = remember { arrayOf<() -> Unit>({}) }
 
@@ -435,6 +436,9 @@ private fun DeeliMainScreen(
     }
 
     fun stopListeningInternal() {
+        try { offlineSession?.stop() } catch (_: Throwable) {}
+        offlineSession = null
+        WakeWordService.paused = false
         partialStableJob?.cancel()
         partialStableJob = null
         cancelRetryJob()
@@ -688,6 +692,52 @@ private fun DeeliMainScreen(
         if (!hasRecordAudioPermission(context)) {
             listening = false
             statusText = "Microphone permission is needed."
+            return@startFn
+        }
+        // Offline sunna (Vosk): model download ho aur setting on ho to
+        // phone ke andar hi suno — network nahi, jawab foran.
+        if (AppPrefs.bool(context, "offline_speech", false) &&
+            OfflineSpeech.isModelReady(context)
+        ) {
+            cancelRetryJob()
+            try { voiceEngine?.stop() } catch (_: Throwable) {}
+            onDestroyRecognizer()
+            WakeWordService.paused = true
+            listening = true
+            statusText = "Offline sun raha hoon..."
+            offlineSession = OfflineSpeech.listen(
+                context,
+                onPartial = { partial ->
+                    scope.launch(Dispatchers.Main) {
+                        if (listening && partial.isNotBlank()) statusText = partial
+                    }
+                },
+                onFinal = { spoken ->
+                    scope.launch(Dispatchers.Main) {
+                        listening = false
+                        offlineSession = null
+                        WakeWordService.paused = false
+                        retryCount = 0
+                        statusText = "Thinking..."
+                        sendMessage(spoken)
+                    }
+                },
+                onError = { err ->
+                    scope.launch(Dispatchers.Main) {
+                        listening = false
+                        offlineSession = null
+                        WakeWordService.paused = false
+                        if (continuousMode && retryCount < MAX_SPEECH_RETRIES) {
+                            retryCount++
+                            statusText = "$err Dobara sun raha hoon ($retryCount/$MAX_SPEECH_RETRIES)..."
+                            scheduleRestartListening(SPEECH_RETRY_DELAY_MS)
+                        } else {
+                            retryCount = 0
+                            statusText = err
+                        }
+                    }
+                }
+            )
             return@startFn
         }
         val available = try {

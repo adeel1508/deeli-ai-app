@@ -37,6 +37,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1014,6 +1018,19 @@ fun SettingsHubDialog(
     var confirmCall by remember {
         mutableStateOf(AppPrefs.bool(ctx, "confirm_before_calling", AppPrefs.confirmBeforeCalling))
     }
+    var offlineSpeech by remember {
+        mutableStateOf(AppPrefs.bool(ctx, "offline_speech", false))
+    }
+    var wakePhrase by remember {
+        mutableStateOf(AppPrefs.bool(ctx, "wake_phrase", false))
+    }
+    var offlineStatus by remember {
+        mutableStateOf(
+            if (OfflineSpeech.isModelReady(ctx)) "Model tayyar hai — baghair internet sunega"
+            else "Pehli dafa ~42 MB model download hoga"
+        )
+    }
+    val settingsScope = rememberCoroutineScope()
     var defaultAssistantExpanded by remember { mutableStateOf(false) }
     var privacyExpanded by remember { mutableStateOf(false) }
 
@@ -1169,6 +1186,49 @@ fun SettingsHubDialog(
                     onCheckedChange = {
                         confirmCall = it
                         AppPrefs.putBool(ctx, "confirm_before_calling", it)
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Offline Sunna (tez)",
+                    subtitle = offlineStatus,
+                    checked = offlineSpeech,
+                    onCheckedChange = { enabled ->
+                        offlineSpeech = enabled
+                        AppPrefs.putBool(ctx, "offline_speech", enabled)
+                        if (enabled && !OfflineSpeech.isModelReady(ctx)) {
+                            offlineStatus = "Model download ho raha hai... 0%"
+                            settingsScope.launch {
+                                val ok = OfflineSpeech.downloadModel(ctx) { pct ->
+                                    settingsScope.launch(Dispatchers.Main) {
+                                        offlineStatus = "Model download ho raha hai... $pct%"
+                                    }
+                                }
+                                withContext(Dispatchers.Main) {
+                                    offlineStatus = if (ok)
+                                        "Model tayyar hai — baghair internet sunega"
+                                    else
+                                        "Download fail — internet check karke dobara on karo"
+                                    if (!ok) {
+                                        offlineSpeech = false
+                                        AppPrefs.putBool(ctx, "offline_speech", false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Hey Deeli (wake phrase)",
+                    subtitle = "Bol kar jagao — offline model chahiye, battery thodi lagegi",
+                    checked = wakePhrase,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !OfflineSpeech.isModelReady(ctx)) {
+                            offlineStatus = "Wake phrase ke liye pehle Offline Sunna on karke model download karo"
+                        } else {
+                            wakePhrase = enabled
+                            AppPrefs.putBool(ctx, "wake_phrase", enabled)
+                            if (enabled) WakeWordService.start(ctx) else WakeWordService.stop(ctx)
+                        }
                     }
                 )
                 SettingsSwitchRow(

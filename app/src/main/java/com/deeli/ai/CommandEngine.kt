@@ -63,7 +63,29 @@ object CommandEngine {
         "مجھے" to "mujhe", "ذرا" to "zara", "میسج" to "message", "فون" to "phone", "دو" to "do", "دے" to "de", "دیں" to "dein",
         "کھول دو" to "khol do", "اوپن کر دو" to "open kar do", "چلا دو" to "chala do",
         "گوگل" to "google", "پلے" to "play", "اسٹور" to "store", "سٹور" to "store",
-        "تم" to "tum", "کیا کیا" to "kya kya", "علاوہ" to "ilawa", "اس" to "is"
+        "تم" to "tum", "کیا کیا" to "kya kya", "علاوہ" to "ilawa", "اس" to "is",
+        // Devanagari — Vosk Hindi offline model yehi script deta hai
+        "व्हाट्सएप" to "whatsapp", "वाट्सएप" to "whatsapp", "वॉट्सएप" to "whatsapp",
+        "यूट्यूब" to "youtube", "टिकटॉक" to "tiktok", "फेसबुक" to "facebook",
+        "इंस्टाग्राम" to "instagram", "क्रोम" to "chrome", "कैमरा" to "camera",
+        "गैलरी" to "gallery", "सेटिंग" to "settings", "फोन" to "phone",
+        "खोलो" to "kholo", "खोल" to "khol", "चलाओ" to "chalao", "चला" to "chala",
+        "करो" to "karo", "कर" to "kar", "दो" to "do", "बंद" to "band",
+        "चालू" to "on", "ऑन" to "on", "ऑफ" to "off", "टॉर्च" to "torch",
+        "आवाज़" to "awaz", "आवाज" to "awaz", "बढ़ाओ" to "barhao", "कम" to "kam",
+        "रोशनी" to "roshni", "अलार्म" to "alarm", "टाइमर" to "timer",
+        "कॉल" to "call", "मैसेज" to "message", "संदेश" to "message", "भेजो" to "bhejo",
+        "फोटो" to "photo", "तस्वीर" to "tasveer", "बैटरी" to "battery",
+        "समय" to "time", "टाइम" to "time", "तारीख" to "date", "दिन" to "din",
+        "गाना" to "gana", "म्यूजिक" to "music", "क्या" to "kya", "है" to "hai",
+        "कितना" to "kitna", "कितनी" to "kitni", "बजे" to "baje", "मिनट" to "minute",
+        "घंटे" to "ghante", "सुबह" to "subah", "शाम" to "shaam", "रात" to "raat",
+        "हे" to "hey", "डेली" to "deeli", "दीली" to "deeli", "बस" to "bas",
+        "रुको" to "ruko", "याद" to "yaad", "रखो" to "rakho", "नाम" to "naam",
+        "तुम्हारा" to "tumhara", "मेरा" to "mera", "कौन" to "kaun", "हो" to "ho",
+        "पूरी" to "full", "फुल" to "full", "धीरे" to "slow", "तेज़" to "tez",
+        "एक" to "1", "तीन" to "3", "चार" to "4", "पांच" to "5",
+        "छह" to "6", "सात" to "7", "आठ" to "8", "नौ" to "9", "दस" to "10"
     )
 
     // Urdu script (STT aksar Nastaliq me likhta hai) ko Roman me badlo
@@ -74,7 +96,7 @@ object CommandEngine {
             // Sirf poora lafz badlo, kisi bare lafz ke andar ka hissa nahi
             // (maslan "کالج" me "کال" ko call nahi banana).
             result = result.replace(
-                Regex("(?<![\u0600-\u06FF])" + Regex.escape(urdu) + "(?![\u0600-\u06FF])"),
+                Regex("(?<![\u0600-\u06FF\u0900-\u097F])" + Regex.escape(urdu) + "(?![\u0600-\u06FF\u0900-\u097F])"),
                 roman
             )
         }
@@ -82,7 +104,11 @@ object CommandEngine {
             '۰' to '0', '۱' to '1', '۲' to '2', '۳' to '3', '۴' to '4',
             '۵' to '5', '۶' to '6', '۷' to '7', '۸' to '8', '۹' to '9'
         )
-        result = result.map { digits[it] ?: it }.joinToString("")
+        val devDigits = mapOf(
+            '०' to '0', '१' to '1', '२' to '2', '३' to '3', '४' to '4',
+            '५' to '5', '६' to '6', '७' to '7', '८' to '8', '९' to '9'
+        )
+        result = result.map { digits[it] ?: devDigits[it] ?: it }.joinToString("")
         return result.lowercase(Locale.ROOT).trim()
     }
 
@@ -159,6 +185,35 @@ object CommandEngine {
             // 2. Call
             if (containsAny(text, "call", "phone karo", "dial", "کال")) {
                 return handleCall(context, trimmed, text)
+            }
+
+            // 13. Battery / time / date — baghair network foran jawab
+            if (containsAny(text, "battery")) {
+                val bm = context.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
+                val pct = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                return Result(true, if (pct in 0..100) "Battery $pct percent hai." else "Battery maloom nahi ho saki.")
+            }
+            if (containsAny(text, "time kya", "kitna time", "kitne baje", "what time", "waqt kya", "time batao")) {
+                val now = java.util.Calendar.getInstance()
+                var h = now.get(java.util.Calendar.HOUR)
+                if (h == 0) h = 12
+                val min = now.get(java.util.Calendar.MINUTE)
+                val ampm = if (now.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM) "subah" else "shaam"
+                return Result(true, "Abhi $h baj kar $min minute hain, $ampm ka waqt hai.")
+            }
+            if (containsAny(text, "date kya", "aaj ki date", "tareekh", "what date", "date batao", "aaj konsa din", "konsa din hai")) {
+                val fmt = java.text.SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH)
+                return Result(true, "Aaj ${fmt.format(java.util.Date())} hai.")
+            }
+            // 14. Music play/pause/next
+            if (containsAny(text, "gana chalao", "music chalao", "play music", "gana bajao", "music play")) {
+                return handleMusicKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, "Music chala diya hai.")
+            }
+            if (containsAny(text, "gana band", "music band", "pause music", "gana roko", "music pause")) {
+                return handleMusicKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, "Music rok diya hai.")
+            }
+            if (containsAny(text, "agla gana", "next song", "next gana")) {
+                return handleMusicKey(context, android.view.KeyEvent.KEYCODE_MEDIA_NEXT, "Agla gana laga diya hai.")
             }
 
             // 1. Open App
@@ -749,6 +804,17 @@ object CommandEngine {
             Result(true, reply)
         } catch (_: Throwable) {
             Result(true, "Settings nahi khul sakin.")
+        }
+    }
+
+    private fun handleMusicKey(context: Context, keyCode: Int, reply: String): Result {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+            Result(true, reply)
+        } catch (_: Throwable) {
+            Result(true, "Music control nahi ho saka.")
         }
     }
 
