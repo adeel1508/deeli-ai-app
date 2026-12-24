@@ -3,7 +3,21 @@
 Adeel ki personal AI app. Naam **Deeli AI**, awaz **mardana**, jawab **Roman Urdu** me.
 Dimagh muft wala: Gemini Helium (busy ho to baad ke version me Groq/OpenRouter fallback).
 
-## v0.1 me kya hai
+## v0.2 me kya hai
+
+- Jawab Gemini TTS mardana insani awaz me (Charon; Settings me Puck/Fenrir bhi),
+  fail ho to device ki mardana awaz fallback
+- Myra jaisa dark navy + cyan glow theme, chamakta orb, feature cards
+- Mobile control bol kar: app kholna, call, SMS, alarm/timer, torch, volume,
+  brightness, photo, Wi-Fi/Bluetooth settings, home/back
+- Accessibility agent: ijazat ke baad screen parh kar khud steps karta hai
+  (maslan WhatsApp message bhejna); password field par kabhi nahi likhta,
+  paisa/order ka aakhri button poochh kar dabata hai
+- Lagatar mode: bolty jao, wo karta jaye; "bas" bolne par ruk jata hai
+- Floating bubble: doosri app ke upar se bhi bula sakte ho
+- Document scan: PDF/tasveer par sawal jawab; Study: flashcards
+
+## v0.1 me kya tha
 
 - Chat screen (likh kar baat)
 - Mic button: Urdu (ur-PK) bol kar sawal, khud bhej deta hai

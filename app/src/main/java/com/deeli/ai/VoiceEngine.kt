@@ -1,0 +1,611 @@
+package com.deeli.ai
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
+
+class VoiceEngine(context: Context) {
+
+    private val appContext: Context = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val generation = AtomicInteger(0)
+    private val isShutdown = AtomicBoolean(false)
+
+    private val connectionLock = Any()
+    private var activeConnection: HttpURLConnection? = null
+
+    private val trackLock = Any()
+    private var currentTrack: AudioTrack? = null
+
+    private val ttsLock = Any()
+    private var tts: TextToSpeech? = null
+    private var ttsInitialized = false
+    private var activeUtteranceId: String? = null
+    private var activeTtsContinuation: CancellableContinuation<Unit>? = null
+
+    var voiceName: String
+        get() = prefs.getString(KEY_VOICE_NAME, DEFAULT_VOICE) ?: DEFAULT_VOICE
+        set(value) {
+            val sanitized = value.trim().ifEmpty { DEFAULT_VOICE }
+            prefs.edit().putString(KEY_VOICE_NAME, sanitized).apply()
+        }
+
+    fun setVoice(name: String) {
+        voiceName = name
+    }
+
+    suspend fun speak(apiKey: String?, text: String) {
+        if (isShutdown.get()) return
+        val cleaned = cleanText(text)
+        if (cleaned.isEmpty()) return
+
+        stop()
+        val myGen = generation.incrementAndGet()
+        val activeVoice = voiceName
+
+        try {
+            val key = apiKey?.trim().orEmpty()
+            var playedWithGemini = false
+
+            if (key.isNotEmpty() && !isShutdown.get() && generation.get() == myGen) {
+                val pcmBytes = withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(TIMEOUT_MS) {
+                        fetchGeminiTtsPcm(key, cleaned, activeVoice, myGen)
+                    }
+                }
+                if (pcmBytes != null &&
+                    pcmBytes.isNotEmpty() &&
+                    !isShutdown.get() &&
+                    generation.get() == myGen &&
+                    currentCoroutineContext().isActive
+                ) {
+                    playedWithGemini = playPcmAudio(pcmBytes, myGen)
+                }
+            }
+
+            if (!playedWithGemini &&
+                !isShutdown.get() &&
+                generation.get() == myGen &&
+                currentCoroutineContext().isActive
+            ) {
+                speakWithFallbackTts(cleaned, myGen)
+            }
+        } catch (e: CancellationException) {
+            stopIfGenerationMatches(myGen)
+            throw e
+        } catch (_: Throwable) {
+            try {
+                if (!isShutdown.get() &&
+                    generation.get() == myGen &&
+                    currentCoroutineContext().isActive
+                ) {
+                    speakWithFallbackTts(cleaned, myGen)
+                }
+            } catch (_: Throwable) {
+                stopIfGenerationMatches(myGen)
+            }
+        }
+    }
+
+    fun stop() {
+        generation.incrementAndGet()
+        abortActiveResources()
+    }
+
+    fun shutdown() {
+        isShutdown.set(true)
+        stop()
+        val engineToShutdown = synchronized(ttsLock) {
+            val old = tts
+            tts = null
+            ttsInitialized = false
+            old
+        }
+        if (engineToShutdown != null) {
+            runCatching { engineToShutdown.shutdown() }
+        }
+    }
+
+    private fun stopIfGenerationMatches(expectedGen: Int) {
+        if (generation.get() == expectedGen) {
+            abortActiveResources()
+        }
+    }
+
+    private fun abortActiveResources() {
+        val conn = synchronized(connectionLock) {
+            val c = activeConnection
+            activeConnection = null
+            c
+        }
+        if (conn != null) {
+            runCatching { conn.disconnect() }
+        }
+
+        synchronized(trackLock) {
+            val track = currentTrack
+            if (track != null) {
+                runCatching { track.pause() }
+                runCatching { track.flush() }
+                runCatching { track.stop() }
+            }
+        }
+
+        val contToResume: CancellableContinuation<Unit>?
+        val engineToStop: TextToSpeech?
+        synchronized(ttsLock) {
+            contToResume = activeTtsContinuation
+            activeTtsContinuation = null
+            activeUtteranceId = null
+            engineToStop = tts
+        }
+        if (engineToStop != null) {
+            runCatching { engineToStop.stop() }
+        }
+        if (contToResume != null && contToResume.isActive) {
+            runCatching { contToResume.resume(Unit) }
+        }
+    }
+
+    private fun cleanText(raw: String): String {
+        return raw
+            .replace("*", "")
+            .replace("#", "")
+            .replace("`", "")
+            .trim()
+            .take(MAX_TEXT_LENGTH)
+            .trim()
+    }
+
+    private fun fetchGeminiTtsPcm(
+        apiKey: String,
+        cleanedText: String,
+        voice: String,
+        myGen: Int
+    ): ByteArray? {
+        if (generation.get() != myGen || isShutdown.get()) return null
+
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = URL(GEMINI_TTS_ENDPOINT)
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = TIMEOUT_MS.toInt()
+                readTimeout = TIMEOUT_MS.toInt()
+                doInput = true
+                doOutput = true
+                useCaches = false
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", apiKey)
+            }
+
+            synchronized(connectionLock) {
+                if (generation.get() != myGen || isShutdown.get()) {
+                    runCatching { conn?.disconnect() }
+                    return null
+                }
+                activeConnection = conn
+            }
+
+            val payload = buildRequestJson(cleanedText, voice).toByteArray(StandardCharsets.UTF_8)
+            conn.outputStream.use { out ->
+                out.write(payload)
+                out.flush()
+            }
+
+            if (generation.get() != myGen || isShutdown.get()) return null
+
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                runCatching { conn.errorStream?.close() }
+                return null
+            }
+
+            val responseBody = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            if (generation.get() != myGen || isShutdown.get()) return null
+
+            parsePcmBase64(responseBody)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (conn != null) {
+                synchronized(connectionLock) {
+                    if (activeConnection === conn) activeConnection = null
+                }
+                runCatching { conn.disconnect() }
+            }
+        }
+    }
+
+    private fun buildRequestJson(text: String, voice: String): String {
+        val part = JSONObject().put("text", text)
+        val content = JSONObject().put("parts", JSONArray().put(part))
+        val prebuiltVoiceConfig = JSONObject().put("voiceName", voice)
+        val voiceConfig = JSONObject().put("prebuiltVoiceConfig", prebuiltVoiceConfig)
+        val speechConfig = JSONObject().put("voiceConfig", voiceConfig)
+        val generationConfig = JSONObject()
+            .put("responseModalities", JSONArray().put("AUDIO"))
+            .put("speechConfig", speechConfig)
+        return JSONObject()
+            .put("contents", JSONArray().put(content))
+            .put("generationConfig", generationConfig)
+            .toString()
+    }
+
+    private fun parsePcmBase64(responseBody: String): ByteArray? {
+        return try {
+            val root = JSONObject(responseBody)
+            val candidates = root.optJSONArray("candidates") ?: return null
+            if (candidates.length() == 0) return null
+            val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return null
+            val parts = content.optJSONArray("parts") ?: return null
+            if (parts.length() == 0) return null
+            val inlineData = parts.optJSONObject(0)?.optJSONObject("inlineData") ?: return null
+            val base64 = inlineData.optString("data", "")
+            if (base64.isBlank()) return null
+            val decoded = Base64.decode(base64, Base64.DEFAULT)
+            if (decoded.isEmpty()) null else decoded
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private suspend fun playPcmAudio(pcmBytes: ByteArray, myGen: Int): Boolean {
+        return withContext(Dispatchers.IO) {
+            val usableLength = pcmBytes.size and 1.inv()
+            if (usableLength <= 0) return@withContext false
+
+            val minBufferSize = AudioTrack.getMinBufferSize(
+                SAMPLE_RATE_HZ,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBufferSize <= 0) return@withContext false
+
+            val bufferSize = maxOf(minBufferSize * 2, (SAMPLE_RATE_HZ / 5) * 2)
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE_HZ)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+
+            val track = try {
+                AudioTrack.Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(format)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(bufferSize)
+                    .build()
+            } catch (_: Throwable) {
+                return@withContext false
+            }
+
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                runCatching { track.release() }
+                return@withContext false
+            }
+
+            try {
+                synchronized(trackLock) {
+                    if (generation.get() != myGen || isShutdown.get()) {
+                        runCatching { track.release() }
+                        return@withContext false
+                    }
+                    currentTrack = track
+                }
+
+                track.play()
+
+                var offset = 0
+                while (offset < usableLength &&
+                    generation.get() == myGen &&
+                    !isShutdown.get() &&
+                    currentCoroutineContext().isActive
+                ) {
+                    val toWrite = minOf(bufferSize, usableLength - offset)
+                    val written = track.write(pcmBytes, offset, toWrite, AudioTrack.WRITE_BLOCKING)
+                    if (written <= 0) {
+                        return@withContext false
+                    }
+                    offset += written
+                }
+
+                if (generation.get() != myGen || isShutdown.get() || !currentCoroutineContext().isActive) {
+                    return@withContext true
+                }
+
+                synchronized(trackLock) {
+                    if (currentTrack === track) {
+                        runCatching { track.stop() }
+                    }
+                }
+
+                val totalFrames = usableLength / 2L
+                val expectedDurationMs = (totalFrames * 1000L) / SAMPLE_RATE_HZ
+                val deadlineMs = System.currentTimeMillis() + expectedDurationMs + PLAYBACK_GRACE_MS
+
+                while (generation.get() == myGen &&
+                    !isShutdown.get() &&
+                    currentCoroutineContext().isActive &&
+                    System.currentTimeMillis() < deadlineMs
+                ) {
+                    val playedFrames = synchronized(trackLock) {
+                        if (currentTrack === track) {
+                            runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }
+                                .getOrDefault(totalFrames)
+                        } else {
+                            totalFrames
+                        }
+                    }
+                    if (playedFrames >= totalFrames) break
+                    delay(POLL_INTERVAL_MS)
+                }
+
+                true
+            } catch (_: Throwable) {
+                false
+            } finally {
+                synchronized(trackLock) {
+                    if (currentTrack === track) {
+                        currentTrack = null
+                    }
+                    runCatching { track.pause() }
+                    runCatching { track.flush() }
+                    runCatching { track.stop() }
+                    runCatching { track.release() }
+                }
+            }
+        }
+    }
+
+    private suspend fun speakWithFallbackTts(text: String, myGen: Int) {
+        withTimeoutOrNull(TIMEOUT_MS) {
+            val engine = getOrInitTts() ?: return@withTimeoutOrNull
+            if (isShutdown.get() || generation.get() != myGen || !currentCoroutineContext().isActive) {
+                return@withTimeoutOrNull
+            }
+
+            withContext(Dispatchers.Main) {
+                if (isShutdown.get() || generation.get() != myGen || !currentCoroutineContext().isActive) {
+                    return@withContext
+                }
+                configureTts(engine)
+            }
+
+            if (isShutdown.get() || generation.get() != myGen || !currentCoroutineContext().isActive) {
+                return@withTimeoutOrNull
+            }
+
+            val utteranceId = UUID.randomUUID().toString()
+            suspendCancellableCoroutine<Unit> { cont ->
+                synchronized(ttsLock) {
+                    if (isShutdown.get() || generation.get() != myGen) {
+                        if (cont.isActive) cont.resume(Unit)
+                        return@suspendCancellableCoroutine
+                    }
+                    activeUtteranceId = utteranceId
+                    activeTtsContinuation = cont
+                }
+
+                cont.invokeOnCancellation {
+                    val engineToStop = synchronized(ttsLock) {
+                        if (activeUtteranceId == utteranceId) {
+                            activeUtteranceId = null
+                            activeTtsContinuation = null
+                            tts
+                        } else {
+                            null
+                        }
+                    }
+                    if (engineToStop != null) {
+                        runCatching { engineToStop.stop() }
+                    }
+                }
+
+                val listener = object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) = Unit
+
+                    override fun onDone(id: String?) {
+                        completeUtterance(id)
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        completeUtterance(id)
+                    }
+
+                    override fun onError(id: String?, errorCode: Int) {
+                        completeUtterance(id)
+                    }
+
+                    override fun onStop(id: String?, interrupted: Boolean) {
+                        completeUtterance(id)
+                    }
+                }
+
+                val speakResult = try {
+                    engine.setOnUtteranceProgressListener(listener)
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                } catch (_: Throwable) {
+                    TextToSpeech.ERROR
+                }
+
+                if (speakResult == TextToSpeech.ERROR) {
+                    completeUtterance(utteranceId)
+                }
+            }
+        }
+    }
+
+    private fun completeUtterance(id: String?) {
+        if (id == null) return
+        val contToResume = synchronized(ttsLock) {
+            if (activeUtteranceId == id) {
+                val c = activeTtsContinuation
+                activeUtteranceId = null
+                activeTtsContinuation = null
+                c
+            } else {
+                null
+            }
+        }
+        if (contToResume != null && contToResume.isActive) {
+            runCatching { contToResume.resume(Unit) }
+        }
+    }
+
+    private suspend fun getOrInitTts(): TextToSpeech? {
+        synchronized(ttsLock) {
+            if (isShutdown.get()) return null
+            val existing = tts
+            if (existing != null && ttsInitialized) return existing
+        }
+
+        return withContext(Dispatchers.Main) {
+            synchronized(ttsLock) {
+                if (isShutdown.get()) return@withContext null
+                val existing = tts
+                if (existing != null && ttsInitialized) return@withContext existing
+            }
+
+            suspendCancellableCoroutine<TextToSpeech?> { cont ->
+                val failed = AtomicBoolean(false)
+                val succeeded = AtomicBoolean(false)
+
+                val created = try {
+                    TextToSpeech(appContext) { status ->
+                        val target = synchronized(ttsLock) {
+                            if (status == TextToSpeech.SUCCESS && !isShutdown.get()) {
+                                succeeded.set(true)
+                                ttsInitialized = true
+                                tts
+                            } else {
+                                failed.set(true)
+                                ttsInitialized = false
+                                val old = tts
+                                tts = null
+                                old
+                            }
+                        }
+                        if (failed.get()) {
+                            runCatching { target?.shutdown() }
+                            if (cont.isActive) cont.resume(null)
+                        } else if (target != null && cont.isActive) {
+                            cont.resume(target)
+                        }
+                    }
+                } catch (_: Throwable) {
+                    if (cont.isActive) cont.resume(null)
+                    return@suspendCancellableCoroutine
+                }
+
+                var toShutdown: TextToSpeech? = null
+                synchronized(ttsLock) {
+                    if (isShutdown.get() || failed.get()) {
+                        toShutdown = created
+                        if (tts === created) tts = null
+                        ttsInitialized = false
+                    } else {
+                        val previous = tts
+                        if (previous != null && previous !== created) {
+                            runCatching { previous.shutdown() }
+                        }
+                        tts = created
+                        if (succeeded.get()) {
+                            ttsInitialized = true
+                        }
+                    }
+                }
+
+                if (toShutdown != null) {
+                    runCatching { toShutdown?.shutdown() }
+                    if (cont.isActive) cont.resume(null)
+                } else if (succeeded.get() && cont.isActive) {
+                    cont.resume(created)
+                }
+            }
+        }
+    }
+
+    private fun configureTts(engine: TextToSpeech) {
+        val urPk = Locale("ur", "PK")
+        val targetLocale = try {
+            val res = engine.setLanguage(urPk)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale.US)
+                Locale.US
+            } else {
+                urPk
+            }
+        } catch (_: Throwable) {
+            runCatching { engine.setLanguage(Locale.US) }
+            Locale.US
+        }
+
+        val voices = try {
+            engine.voices
+        } catch (_: Throwable) {
+            null
+        }
+
+        if (!voices.isNullOrEmpty()) {
+            val maleVoices = voices.filter { voice ->
+                val lower = voice.name.lowercase(Locale.ROOT)
+                lower.contains("male") && !lower.contains("female")
+            }
+            val selectedVoice = maleVoices.firstOrNull { voice ->
+                voice.locale.language.equals(targetLocale.language, ignoreCase = true) &&
+                    voice.locale.country.equals(targetLocale.country, ignoreCase = true)
+            } ?: maleVoices.firstOrNull { voice ->
+                voice.locale.language.equals(targetLocale.language, ignoreCase = true)
+            }
+            if (selectedVoice != null) {
+                runCatching { engine.voice = selectedVoice }
+            }
+        }
+
+        runCatching { engine.setPitch(TTS_PITCH) }
+    }
+
+    private companion object {
+        const val PREFS_NAME = "deeli_ai_prefs"
+        const val KEY_VOICE_NAME = "voice_name"
+        const val DEFAULT_VOICE = "Charon"
+        const val GEMINI_TTS_ENDPOINT =
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
+        const val MAX_TEXT_LENGTH = 900
+        const val SAMPLE_RATE_HZ = 24000
+        const val TIMEOUT_MS = 30_000L
+        const val PLAYBACK_GRACE_MS = 5_000L
+        const val POLL_INTERVAL_MS = 25L
+        const val TTS_PITCH = 0.75f
+    }
+}
