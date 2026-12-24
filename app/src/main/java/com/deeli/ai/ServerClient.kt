@@ -70,7 +70,7 @@ object ServerClient {
         withContext(Dispatchers.IO) {
             try {
                 val (code, resp) = post(
-                    "/tts", JSONObject().put("text", text.take(600)).put("voice", voice), token
+                    "/tts", JSONObject().put("text", text.take(600)).put("voice", voice), token, readTimeoutMs = 30_000
                 )
                 if (code !in 200..299) return@withContext null
                 JSONObject(resp).optString("audioBase64").ifBlank { null }
@@ -81,13 +81,13 @@ object ServerClient {
             }
         }
 
-    private fun post(path: String, body: JSONObject, token: String?): Pair<Int, String> {
+    private fun post(path: String, body: JSONObject, token: String?, readTimeoutMs: Int = 20_000): Pair<Int, String> {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 8_000
-                readTimeout = 20_000
+                readTimeout = readTimeoutMs
                 doInput = true
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
