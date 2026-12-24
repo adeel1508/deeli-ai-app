@@ -27,8 +27,7 @@ object GeminiClient {
     private const val MAX_FLASHCARDS = 8
 
     private fun defaultSystemInstruction(): String =
-        "You are Deeli AI, a phone assistant. Reply in the same language the user uses: English for English, Roman Urdu for Roman Urdu, Urdu for Urdu script. Keep replies short (1-3 sentences) unless detail is asked. " +
-            Greeting.systemNote("there")
+        DeeliPersona.systemPrompt("there", "")
 
     private const val FLASHCARD_SYSTEM_INSTRUCTION =
         "Tum sirf valid JSON array return karte ho. Kisi bhi tarah ka markdown, explanation, heading ya extra text mat likho. Bilkul 8 flashcards Roman Urdu mein banao. Format sirf yeh hoga: [{\"q\":\"Sawal\",\"a\":\"Mukhtasir aur wazeh jawab\"}]."
@@ -72,7 +71,7 @@ object GeminiClient {
 
             val contents = JSONArray()
             var seenUser = false
-            for ((rawRole, rawText) in history.takeLast(8)) {
+            for ((rawRole, rawText) in history.takeLast(6)) {
                 val text = rawText.trim()
                 if (text.isEmpty()) continue
                 val role = when (rawRole.trim().lowercase(Locale.ROOT)) {
@@ -222,7 +221,7 @@ object GeminiClient {
         apiKey: String,
         systemInstructionText: String,
         contents: JSONArray,
-        maxOutputTokens: Int = 700,
+        maxOutputTokens: Int = 300,
         model: String = MODEL
     ): ApiResult {
         var connection: HttpURLConnection? = null

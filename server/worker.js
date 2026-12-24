@@ -109,7 +109,8 @@ export default {
         const body = await request.json();
         const { message, history, name, hard } = body;
         if (!message || message.length > 4000) return json({ error: 'Message too long' }, 400, corsHeaders);
-        if (history && history.length > 8) return json({ error: 'History too long' }, 400, corsHeaders);
+        if (history && history.length > 20) return json({ error: 'History too long' }, 400, corsHeaders);
+        const shortHistory = Array.isArray(history) ? history.slice(-6) : [];
 
         const now = new Date();
         const dateStr = now.toISOString().split('T')[0];
@@ -127,7 +128,12 @@ export default {
         else if (utc5Hour >= 17 && utc5Hour < 21) greeting = 'evening';
         else greeting = 'night';
 
-        const systemInstruction = `You are Deeli AI. Reply in the same language as the user (English, Roman Urdu, or Urdu script). Keep replies short (1-3 sentences). It is currently ${greeting} in Pakistan (UTC+5). Greet the user appropriately based on the time of day.`;
+        const urduScript = /[\u0600-\u06FF]/.test(message);
+        const romanUrdu = /\b(hai|karo|kya|mujhe|nahi|tum|sakte|kaun|batao|kholo|assalam|shukriya|theek|kaise|hoon|mera|aur|bhi|wala|wali|kar)\b/i.test(message);
+        const langRule = (urduScript || romanUrdu)
+          ? 'Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic script.'
+          : 'Reply in English.';
+        const systemInstruction = `You are Deeli AI, a mobile assistant inside the user's Android phone. You CAN open apps (WhatsApp, TikTok, YouTube), make calls, send messages, turn torch on/off, set alarms/timers, change volume/brightness, take photos, and use accessibility to tap/type/scroll in other apps (confirmation before money/order/payment). Never say you are just a chatbot or cannot open apps/control the phone. If asked what you can do, list these briefly. ${langRule} Answer fast and direct in 1-2 short sentences. It is currently ${greeting} in Pakistan (UTC+5); greet appropriately only if greeting.`;
 
         const geminiKeys = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
         const groqKeys = env.GROQ_KEYS ? env.GROQ_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
@@ -164,8 +170,8 @@ export default {
               if (provider.type === 'gemini') {
                 const model = hard ? 'gemini-helium' : 'gemini-3.5-flash-lite';
                 const contents = [];
-                if (history && history.length > 0) {
-                  for (const h of history) {
+                if (shortHistory.length > 0) {
+                  for (const h of shortHistory) {
                     contents.push({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.text }] });
                   }
                 }
@@ -177,7 +183,7 @@ export default {
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: systemInstruction }] },
                     contents,
-                    generationConfig: { temperature: 0.7, maxOutputTokens: 500 }
+                    generationConfig: { temperature: 0.7, maxOutputTokens: 220 }
                   })
                 });
 
@@ -196,12 +202,12 @@ export default {
                 const data = await res.json();
                 reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'No reply generated.';
               } else {
-                const model = provider.name === 'groq' ? 'llama-3.3-70b-versatile' : 'meta-llama/llama-3.3-70b-instruct:free';
+                const model = provider.name === 'groq' ? 'llama-3.1-8b-instant' : 'meta-llama/llama-3.3-70b-instruct:free';
                 const baseUrl = provider.name === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
                 
                 const messages = [{ role: 'system', content: systemInstruction }];
-                if (history && history.length > 0) {
-                  for (const h of history) {
+                if (shortHistory.length > 0) {
+                  for (const h of shortHistory) {
                     messages.push({ role: h.role, content: h.text });
                   }
                 }
@@ -210,7 +216,7 @@ export default {
                 const res = await fetch(baseUrl, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-                  body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: 500 })
+                  body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: 220 })
                 });
 
                 if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) {

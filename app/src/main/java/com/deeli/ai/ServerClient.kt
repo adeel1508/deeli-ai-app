@@ -49,7 +49,7 @@ object ServerClient {
     ): String = withContext(Dispatchers.IO) {
         try {
             val hist = JSONArray()
-            history.takeLast(8).forEach { (role, text) ->
+            history.takeLast(6).forEach { (role, text) ->
                 hist.put(JSONObject().put("role", role).put("text", text))
             }
             val body = JSONObject().put("message", message).put("history", hist)

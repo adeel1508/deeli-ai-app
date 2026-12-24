@@ -52,13 +52,13 @@ jobs:
           name: deeli-ai-release-apk
           path: app/build/outputs/apk/release/app-release.apk
 
-      - name: Publish APK to GitHub Release v0.6.0
+      - name: Publish APK to GitHub Release v0.6.1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.6.0.apk
-          if gh release view v0.6.0 >/dev/null 2>&1; then
-            gh release upload v0.6.0 Deeli-AI-v0.6.0.apk --clobber
+          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.6.1.apk
+          if gh release view v0.6.1 >/dev/null 2>&1; then
+            gh release upload v0.6.1 Deeli-AI-v0.6.1.apk --clobber
           else
-            gh release create v0.6.0 Deeli-AI-v0.6.0.apk --title "Deeli AI v0.6.0" --notes "Deeli AI v0.6.0 - male Charon voice from server in server mode, first sentence spoken first, device voice only as last fallback."
+            gh release create v0.6.1 Deeli-AI-v0.6.1.apk --title "Deeli AI v0.6.1" --notes "Deeli AI v0.6.1 - fast replies, Roman Urdu always, knows it can open apps/control phone, stronger Urdu app-open parser."
           fi

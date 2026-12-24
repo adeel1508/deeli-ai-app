@@ -38,7 +38,8 @@ enum class AiProvider(val displayName: String, val defaultModel: String, val fre
 
 object LanguageDetect {
     private val romanUrduWords = setOf(
-        "hai", "karo", "mujhe", "kya", "nahi", "chahiye", "batao", "theek", "aap", "mera", "kaise", "hoon", "main", "kaisa", "kaisi", "acha", "shukriya", "salam", "kholo", "bhejo", "bahut", "bhai", "nhi", "hn", "kardo", "bata", "sunao", "chalao", "lagao", "band", "abhi", "kal", "aaj"
+        "hai", "karo", "mujhe", "kya", "nahi", "chahiye", "batao", "theek", "aap", "mera", "kaise", "hoon", "main", "kaisa", "kaisi", "acha", "shukriya", "salam", "kholo", "bhejo", "bahut", "bhai", "nhi", "hn", "kardo", "bata", "sunao", "chalao", "lagao", "band", "abhi", "kal", "aaj",
+        "tum", "sakte", "sakta", "sakti", "kaun", "kon", "kaisa", "kar", "yeh", "ye", "wo", "aur", "bhi", "mera", "meri", "tera", "wala", "wali", "khol", "assalam", "alaikum", "waalaikum", "shab", "bakhair", "subah", "raat", "kaam", "madad", "bolo", "suno", "dekho"
     )
 
     fun isUrduScript(text: String): Boolean {
@@ -51,12 +52,10 @@ object LanguageDetect {
     }
 
     fun replyLanguageInstruction(userText: String): String {
-        return if (isUrduScript(userText)) {
-            "Reply in Urdu script or Roman Urdu. Keep it short (1-3 sentences)."
-        } else if (isRomanUrdu(userText)) {
-            "Reply in Roman Urdu. Keep it short (1-3 sentences)."
+        return if (isUrduScript(userText) || isRomanUrdu(userText)) {
+            "Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic script. Keep it short (1-2 sentences)."
         } else {
-            "Reply in English. Keep it short (1-3 sentences)."
+            "Reply in English. Keep it short (1-2 sentences)."
         }
     }
 }
@@ -82,6 +81,17 @@ object Greeting {
     }
 }
 
+object DeeliPersona {
+    fun systemPrompt(name: String, userText: String): String {
+        return "You are Deeli AI, a mobile assistant living inside the user's Android phone. " +
+            "You CAN open apps (WhatsApp, TikTok, YouTube, etc.), make calls, send messages, turn the torch on/off, set alarms/timers, change volume/brightness, take photos, and use accessibility to tap/type/scroll inside other apps (with confirmation before any money/order/payment button). " +
+            "Never say you are just a chatbot or that you cannot open apps or control the phone. If asked what you can do, list these abilities briefly. " +
+            "Answer fast and direct in 1-2 short sentences. " +
+            Greeting.systemNote(name) + " " +
+            LanguageDetect.replyLanguageInstruction(userText)
+    }
+}
+
 object AiProviders {
 
     suspend fun chat(
@@ -95,11 +105,7 @@ object AiProviders {
         return try {
             when (provider) {
                 AiProvider.GEMINI -> {
-                    val systemInstruction = buildString {
-                        append(Greeting.systemNote(userName))
-                        append("\n")
-                        append(LanguageDetect.replyLanguageInstruction(userMessage))
-                    }
+                    val systemInstruction = DeeliPersona.systemPrompt(userName, userMessage)
                     withContext(Dispatchers.IO) {
                         GeminiClient.askWithModel(apiKey, model, history, userMessage, systemInstruction)
                     }
@@ -203,14 +209,10 @@ object AiProviders {
         
         val systemMsg = JSONObject()
         systemMsg.put("role", "system")
-        systemMsg.put("content", buildString {
-            append(Greeting.systemNote(userName))
-            append("\n")
-            append(LanguageDetect.replyLanguageInstruction(userMessage))
-        })
+        systemMsg.put("content", DeeliPersona.systemPrompt(userName, userMessage))
         messages.put(systemMsg)
 
-        val last8 = history.takeLast(8)
+        val last8 = history.takeLast(6)
         for ((role, content) in last8) {
             val msg = JSONObject()
             msg.put("role", if (role=="model") "assistant" else role)
@@ -227,7 +229,7 @@ object AiProviders {
             put("model", model)
             put("messages", messages)
             put("temperature", 0.7)
-            put("max_tokens", 500)
+            put("max_tokens", 220)
         }.toString()
     }
 

@@ -26,17 +26,17 @@ object CommandEngine {
     )
 
     private val APP_ALIASES: Map<String, List<String>> = mapOf(
-        "whatsapp" to listOf("whatsapp", "whats app", "wp", "wa", "واٹس ایپ", "com.whatsapp", "com.whatsapp.w4b"),
-        "youtube" to listOf("youtube", "yt", "یوٹیوب", "com.google.android.youtube"),
+        "whatsapp" to listOf("whatsapp", "whats app", "whatsap", "watsapp", "wp", "wa", "واٹس ایپ", "وٹس ایپ", "واٹسپ", "واٹس اپ", "com.whatsapp", "com.whatsapp.w4b"),
+        "youtube" to listOf("youtube", "you tube", "yt", "یوٹیوب", "یو ٹیوب", "com.google.android.youtube"),
         "chrome" to listOf("chrome", "browser", "کروم", "com.android.chrome"),
         "camera" to listOf("camera", "کیمرہ", "com.android.camera", "com.google.android.GoogleCamera"),
         "gallery" to listOf("gallery", "photos", "pictures", "گیلری", "فوٹو", "com.google.android.apps.photos", "com.sec.android.gallery3d", "com.miui.gallery"),
         "settings" to listOf("settings", "setting", "سیٹنگ", "سیٹنگز", "com.android.settings"),
         "phone" to listOf("phone", "dialer", "فون", "ڈائلر", "com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer"),
         "messages" to listOf("messages", "message", "sms", "messaging", "میسج", "پیغام", "com.google.android.apps.messaging", "com.samsung.android.messaging"),
-        "facebook" to listOf("facebook", "fb", "فیس بک", "com.facebook.katana", "com.facebook.lite"),
-        "instagram" to listOf("instagram", "insta", "ig", "انسٹاگرام", "انسٹا", "com.instagram.android"),
-        "tiktok" to listOf("tiktok", "tik tok", "ٹک ٹاک", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
+        "facebook" to listOf("facebook", "face book", "fb", "فیس بک", "فیس بوک", "com.facebook.katana", "com.facebook.lite"),
+        "instagram" to listOf("instagram", "insta", "ig", "انسٹاگرام", "انسٹا گرام", "انسٹا", "com.instagram.android"),
+        "tiktok" to listOf("tiktok", "tik tok", "tiktak", "ٹک ٹاک", "ٹکٹاک", "ٹک ٹک", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
         "maps" to listOf("maps", "google maps", "map", "نقشہ", "میپس", "com.google.android.apps.maps"),
         "gmail" to listOf("gmail", "email", "mail", "جی میل", "ای میل", "com.google.android.gm"),
         "clock" to listOf("clock", "alarm", "گھڑی", "الارم", "com.google.android.deskclock", "com.sec.android.app.clockpackage"),
@@ -60,7 +60,10 @@ object CommandEngine {
         "منٹ" to "minute", "گھنٹے" to "ghante", "بجے" to "baje", "صبح" to "subah",
         "شام" to "shaam", "رات" to "raat", "فل" to "full", "کو" to "ko",
         "کے" to "ke", "ہے" to "hai", "نہیں" to "nahi", "کیا" to "kya",
-        "مجھے" to "mujhe", "ذرا" to "zara", "میسج" to "message", "فون" to "phone"
+        "مجھے" to "mujhe", "ذرا" to "zara", "میسج" to "message", "فون" to "phone", "دو" to "do", "دے" to "de", "دیں" to "dein",
+        "کھول دو" to "khol do", "اوپن کر دو" to "open kar do", "چلا دو" to "chala do",
+        "گوگل" to "google", "پلے" to "play", "اسٹور" to "store", "سٹور" to "store",
+        "تم" to "tum", "کیا کیا" to "kya kya", "علاوہ" to "ilawa", "اس" to "is"
     )
 
     // Urdu script (STT aksar Nastaliq me likhta hai) ko Roman me badlo
@@ -255,7 +258,9 @@ object CommandEngine {
     }
 
     private fun handleOpenApp(context: Context, rawText: String, lowerText: String): Result {
-        val query = extractAppQuery(lowerText)
+        // Garbar STT me bhi pehle poore jumle me mashhoor app ka naam dhoondo.
+        val known = findKnownApp(lowerText)
+        val query = known ?: extractAppQuery(lowerText)
         if (query.isEmpty()) return Result(false, "")
 
         return try {
@@ -343,10 +348,52 @@ object CommandEngine {
                 }
             }
 
-            Result(true, "\"${rawText.trim()}\" wali app nahi mili.")
+            val suggestion = suggestApp(apps.map { it.loadLabel(pm).toString() }, query)
+            if (suggestion != null) {
+                Result(true, "Ye app nahi mili. Kya aap ka matlab $suggestion tha? Naam saaf bol kar dobara kahen, maslan WhatsApp kholo.")
+            } else {
+                Result(true, "App ka naam samajh nahi aaya. Saaf bol kar kahen, maslan WhatsApp kholo ya YouTube kholo.")
+            }
         } catch (_: Throwable) {
             Result(true, "App kholne mein masla aya.")
         }
+    }
+
+
+    private fun findKnownApp(text: String): String? {
+        var best: String? = null
+        var bestLen = 0
+        for ((canonical, aliases) in APP_ALIASES) {
+            for (alias in aliases) {
+                if (alias.contains('.') || alias.length < 3) continue
+                if (text.contains(alias.lowercase(Locale.ROOT)) && alias.length > bestLen) {
+                    best = canonical
+                    bestLen = alias.length
+                }
+            }
+            if (text.contains(canonical) && canonical.length > bestLen) {
+                best = canonical
+                bestLen = canonical.length
+            }
+        }
+        return best
+    }
+
+    private fun suggestApp(labels: List<String>, query: String): String? {
+        val q = query.lowercase(Locale.ROOT).replace(Regex("[^a-z]"), "")
+        if (q.length < 3) return null
+        var best: String? = null
+        var bestScore = 0
+        for (label in labels) {
+            val l = label.lowercase(Locale.ROOT).replace(Regex("[^a-z]"), "")
+            if (l.isEmpty()) continue
+            var score = 0
+            if (l.startsWith(q.take(3)) || q.startsWith(l.take(3))) score += 3
+            val common = q.toSet().intersect(l.toSet()).size
+            score += common
+            if (score > bestScore) { bestScore = score; best = label }
+        }
+        return if (bestScore >= 5) best else null
     }
 
     private fun extractAppQuery(lowerText: String): String {
