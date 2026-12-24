@@ -337,7 +337,8 @@ private fun DeeliMainScreen(
             AiProvider.valueOf(AccountStore.getAccountValue(context, email, "provider") ?: "GEMINI")
         } catch (_: Throwable) { AiProvider.GEMINI }
         model = AccountStore.getAccountValue(context, email, "model") ?: provider.defaultModel
-        voiceName = AccountStore.getAccountValue(context, email, "voice") ?: voiceName
+        voiceName = AccountStore.getAccountValue(context, email, "voice")
+            ?.takeIf { it in listOf("Charon", "Puck", "Fenrir") } ?: "Charon"
         try { voiceEngine?.setVoice(voiceName) } catch (_: Throwable) {}
         savedHistory = (AccountStore.getAccountValue(context, email, "history") ?: "")
             .lines().filter { it.contains("\t") }
@@ -401,6 +402,7 @@ private fun DeeliMainScreen(
     var retryJob by remember { mutableStateOf<Job?>(null) }
     var replyJob by remember { mutableStateOf<Job?>(null) }
     var lastPartial by remember { mutableStateOf("") }
+    var partialStableJob by remember { mutableStateOf<Job?>(null) }
     var pendingMicStart by remember { mutableStateOf(false) }
 
     val startListeningHolder = remember { arrayOf<() -> Unit>({}) }
@@ -433,6 +435,8 @@ private fun DeeliMainScreen(
     }
 
     fun stopListeningInternal() {
+        partialStableJob?.cancel()
+        partialStableJob = null
         cancelRetryJob()
         listening = false
         lastPartial = ""
@@ -468,9 +472,12 @@ private fun DeeliMainScreen(
                 val token = if (serverMode) serverToken else null
                 when (engine.speak(apiKey, reply, token)) {
                     VoiceEngine.SpeakResult.DEVICE_FALLBACK ->
-                        statusText = "Server voice busy — device voice used."
+                        statusText = "Mardana awaz nahi mili — jawab screen par hai."
                     VoiceEngine.SpeakResult.FAILED ->
-                        statusText = "Voice could not play. Reply is on screen."
+                        statusText = if (serverMode && serverToken.isBlank())
+                            "Mardana awaz ke liye Account se login karo — jawab screen par hai."
+                        else
+                            "Mardana awaz nahi mili — jawab screen par hai."
                     VoiceEngine.SpeakResult.CHARON -> Unit
                 }
             } catch (e: CancellationException) {
@@ -481,7 +488,10 @@ private fun DeeliMainScreen(
             }
         }
         if (continuousMode) {
-            scheduleRestartListening(RESTART_AFTER_SPEAK_DELAY_MS)
+            val noticeShowing = statusText.startsWith("Mardana awaz")
+            scheduleRestartListening(
+                if (noticeShowing) 3000L else RESTART_AFTER_SPEAK_DELAY_MS
+            )
         }
     }
 
@@ -717,14 +727,35 @@ private fun DeeliMainScreen(
 
                 override fun onEndOfSpeech() {
                     if (getActiveRecognizer() !== sr) return
-                    statusText = "Understanding..."
+                    statusText = "Thinking..."
+                    // Some recognizers sit on the final result for a long
+                    // time after speech ends; force it out quickly.
+                    partialStableJob?.cancel()
+                    partialStableJob = scope.launch {
+                        delay(600L)
+                        if (getActiveRecognizer() === sr && listening) {
+                            try { sr.stopListening() } catch (_: Throwable) {}
+                        }
+                    }
                 }
 
                 override fun onError(error: Int) {
                     if (getActiveRecognizer() !== sr) return
+                    val heard = lastPartial.trim()
+                    partialStableJob?.cancel()
+                    partialStableJob = null
                     listening = false
                     lastPartial = ""
                     onDestroyRecognizer()
+                    // If we already heard words, use them instead of
+                    // throwing the sentence away and listening again.
+                    if (heard.isNotEmpty() &&
+                        error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                    ) {
+                        retryCount = 0
+                        sendMessage(heard)
+                        return
+                    }
 
                     val errMsg = speechErrorMessage(error)
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
@@ -761,6 +792,20 @@ private fun DeeliMainScreen(
                     if (partial.isNotEmpty()) {
                         lastPartial = partial
                         statusText = partial
+                        // If the partial stops changing, the user has
+                        // finished speaking: force the final result now
+                        // instead of waiting on the recognizer's silence
+                        // timer, which can take tens of seconds.
+                        partialStableJob?.cancel()
+                        partialStableJob = scope.launch {
+                            delay(1100L)
+                            if (getActiveRecognizer() === sr && listening &&
+                                lastPartial.trim() == partial
+                            ) {
+                                statusText = "Thinking..."
+                                try { sr.stopListening() } catch (_: Throwable) {}
+                            }
+                        }
                     }
                 }
 
@@ -776,6 +821,8 @@ private fun DeeliMainScreen(
                         ""
                     }.ifEmpty { lastPartial.trim() }
 
+                    partialStableJob?.cancel()
+                    partialStableJob = null
                     listening = false
                     lastPartial = ""
                     retryCount = 0
@@ -801,6 +848,19 @@ private fun DeeliMainScreen(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                // Short silence = answer fast after the user stops talking.
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    800L
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    800L
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                    500L
+                )
             }
             sr.startListening(speechIntent)
         } catch (_: Throwable) {
