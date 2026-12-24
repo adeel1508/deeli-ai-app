@@ -51,9 +51,15 @@ class VoiceEngine(context: Context) {
     private var activeTtsContinuation: CancellableContinuation<Unit>? = null
 
     var voiceName: String
-        get() = prefs.getString(KEY_VOICE_NAME, DEFAULT_VOICE) ?: DEFAULT_VOICE
+        get() {
+            val saved = prefs.getString(KEY_VOICE_NAME, DEFAULT_VOICE) ?: DEFAULT_VOICE
+            // Old female voice settings (e.g. Kore) migrate to male Charon.
+            val male = if (saved in MALE_VOICES) saved else DEFAULT_VOICE
+            if (male != saved) prefs.edit().putString(KEY_VOICE_NAME, male).apply()
+            return male
+        }
         set(value) {
-            val sanitized = value.trim().ifEmpty { DEFAULT_VOICE }
+            val sanitized = if (value.trim() in MALE_VOICES) value.trim() else DEFAULT_VOICE
             prefs.edit().putString(KEY_VOICE_NAME, sanitized).apply()
         }
 
@@ -117,8 +123,24 @@ class VoiceEngine(context: Context) {
                     if (!played && !isShutdown.get() && generation.get() == myGen &&
                         currentCoroutineContext().isActive
                     ) {
-                        usedDevice = true
-                        speakWithFallbackTts(chunk, myGen)
+                        // Retry the male Charon voice once. Device voice is
+                        // never used: on this phone it is female/robotic,
+                        // which the user has rejected. Fail honestly instead.
+                        delay(800L)
+                        val retryPcm = try {
+                            withTimeoutOrNull(TIMEOUT_MS) {
+                                fetchChunkPcm(chunk, key, token, activeVoice, myGen)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (retryPcm != null && retryPcm.isNotEmpty() &&
+                            generation.get() == myGen && !isShutdown.get()
+                        ) {
+                            if (playPcmAudio(retryPcm, myGen)) usedCharon = true
+                        }
                     }
                 }
                 nextFetch?.cancel()
@@ -676,6 +698,7 @@ class VoiceEngine(context: Context) {
         const val PREFS_NAME = "deeli_ai_prefs"
         const val KEY_VOICE_NAME = "voice_name"
         const val DEFAULT_VOICE = "Charon"
+        val MALE_VOICES = setOf("Charon", "Puck", "Fenrir")
         const val GEMINI_TTS_ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
         const val MAX_TEXT_LENGTH = 900
