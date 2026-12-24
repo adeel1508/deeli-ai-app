@@ -20,7 +20,7 @@ export default {
         const geminiCount = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').filter(k => k.trim()).length : 0;
         const groqCount = env.GROQ_KEYS ? env.GROQ_KEYS.split(',').filter(k => k.trim()).length : 0;
         const openrouterCount = env.OPENROUTER_KEYS ? env.OPENROUTER_KEYS.split(',').filter(k => k.trim()).length : 0;
-        return json({ ok: true, providers: { gemini: geminiCount, groq: groqCount, openrouter: openrouterCount } }, 200, corsHeaders);
+        return json({ ok: true, providers: { gemini: geminiCount, groq: groqCount, openrouter: openrouterCount }, googleLogin: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_ID.trim()) }, 200, corsHeaders);
       }
 
       if (method === 'POST' && path === '/register') {
@@ -57,6 +57,9 @@ export default {
         if (!existing) return json({ error: 'Invalid credentials' }, 401, corsHeaders);
 
         const userData = JSON.parse(existing);
+        if (!userData.salt || !userData.hash) {
+          return json({ error: 'This account uses Google sign-in. Tap Continue with Google.' }, 401, corsHeaders);
+        }
         const salt = Uint8Array.from(atob(userData.salt), c => c.charCodeAt(0));
         const hash = await pbkdf2(password, salt, 100000);
         
@@ -66,6 +69,36 @@ export default {
 
         const token = await createToken(emailLower, env.AUTH_SECRET);
         return json({ token, name: userData.name, email: emailLower }, 200, corsHeaders);
+      }
+
+      if (method === 'POST' && path === '/google-login') {
+        // Google Sign-In: app sends the Google ID token, we verify it against
+        // Google's public keys (JWKS), check audience, then issue our session token.
+        const allowedAud = (env.GOOGLE_CLIENT_ID || '').split(',').map(s => s.trim()).filter(Boolean);
+        if (allowedAud.length === 0) {
+          return json({ error: 'Google sign-in is not set up on the server yet.' }, 503, corsHeaders);
+        }
+        const body = await request.json();
+        const idToken = body && body.idToken;
+        if (!idToken || typeof idToken !== 'string' || idToken.length > 8192) {
+          return json({ error: 'Missing Google token' }, 400, corsHeaders);
+        }
+        const claims = await verifyGoogleIdToken(idToken, allowedAud);
+        if (!claims) return json({ error: 'Google sign-in could not be verified.' }, 401, corsHeaders);
+        const emailLower = String(claims.email).toLowerCase();
+        const name = (claims.name && String(claims.name).trim()) || emailLower.split('@')[0];
+        const userKey = 'user:' + emailLower;
+        const existing = await env.DB.get(userKey);
+        if (!existing) {
+          await env.DB.put(userKey, JSON.stringify({ name, provider: 'google', googleSub: claims.sub }));
+        } else {
+          try {
+            const u = JSON.parse(existing);
+            if (!u.googleSub) { u.googleSub = claims.sub; u.provider = u.provider || 'google'; await env.DB.put(userKey, JSON.stringify(u)); }
+          } catch (e) { /* keep existing record */ }
+        }
+        const token = await createToken(emailLower, env.AUTH_SECRET);
+        return json({ token, name, email: emailLower }, 200, corsHeaders);
       }
 
       if (method === 'POST' && path === '/chat') {
@@ -346,6 +379,42 @@ async function verifyToken(request, secret) {
     const payload = JSON.parse(b64urlDecode(payloadPart));
     if (payload.exp < Date.now()) return null;
     return payload;
+  } catch (e) {
+    return null;
+  }
+}
+
+let googleJwksCache = { keys: null, fetchedAt: 0 };
+
+async function verifyGoogleIdToken(idToken, allowedAud) {
+  try {
+    const parts = idToken.split('.');
+    if (parts.length !== 3) return null;
+    const header = JSON.parse(b64urlDecode(parts[0]));
+    const payload = JSON.parse(b64urlDecode(parts[1]));
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    if (payload.iss !== 'https://accounts.google.com' && payload.iss !== 'accounts.google.com') return null;
+    if (!allowedAud.includes(payload.aud)) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!payload.exp || payload.exp < nowSec) return null;
+    if (!payload.email || payload.email_verified !== true) return null;
+
+    if (!googleJwksCache.keys || Date.now() - googleJwksCache.fetchedAt > 3600000) {
+      const res = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+      if (!res.ok) return null;
+      const jwks = await res.json();
+      googleJwksCache = { keys: jwks.keys || [], fetchedAt: Date.now() };
+    }
+    const jwk = googleJwksCache.keys.find(k => k.kid === header.kid);
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey(
+      'jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']
+    );
+    const sig = Uint8Array.from(atob(parts[2].replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(parts[2].length / 4) * 4, '=')), c => c.charCodeAt(0));
+    const ok = await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5', key, sig, new TextEncoder().encode(parts[0] + '.' + parts[1])
+    );
+    return ok ? payload : null;
   } catch (e) {
     return null;
   }

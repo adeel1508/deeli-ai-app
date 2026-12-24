@@ -77,6 +77,17 @@ object AccountStore {
         return Result.success(Account(lowerEmail, storedName))
     }
 
+    /** Google sign-in session: identity verified by Google + our server, no local password. */
+    fun loginWithGoogle(context: Context, name: String, email: String): Account {
+        val lowerEmail = email.trim().lowercase()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("name_$lowerEmail", name.ifBlank { lowerEmail.substringBefore("@") })
+            .putString(SESSION_EMAIL_KEY, lowerEmail)
+            .apply()
+        return Account(lowerEmail, name.ifBlank { lowerEmail.substringBefore("@") })
+    }
+
     fun logout(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

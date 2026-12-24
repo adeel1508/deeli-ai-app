@@ -16,10 +16,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,28 +26,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -66,11 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -276,6 +276,7 @@ private fun DeeliMainScreen(
     var statusText by remember { mutableStateOf("Ready") }
     var listening by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var speaking by remember { mutableStateOf(false) }
     var continuousMode by remember { mutableStateOf(false) }
     var voiceEnabled by remember { mutableStateOf(true) }
 
@@ -373,7 +374,8 @@ private fun DeeliMainScreen(
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             try {
-                listState.animateScrollToItem(messages.lastIndex)
+                // 6 items precede messages: header, orb, status_pill, features_header, feature_cards, chat_header
+                listState.animateScrollToItem(6 + messages.lastIndex)
             } catch (_: Throwable) {
             }
         }
@@ -412,6 +414,7 @@ private fun DeeliMainScreen(
     suspend fun speakReplyIfEnabled(reply: String) {
         val engine = voiceEngine
         if (voiceEnabled && engine != null && reply.isNotBlank()) {
+            speaking = true
             try {
                 val sentences = reply.split(Regex("(?<=[.!?۔])\\s+")).filter { it.isNotBlank() }
                 if (sentences.size <= 1) engine.speak(apiKey, reply)
@@ -419,6 +422,8 @@ private fun DeeliMainScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
+            } finally {
+                speaking = false
             }
         }
         if (continuousMode) {
@@ -904,286 +909,292 @@ private fun DeeliMainScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(NavyBg)
-            .systemBarsPadding()
-            .imePadding()
     ) {
-        // Header
-        Row(
+        CosmicBackground()
+
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .systemBarsPadding()
+                .imePadding()
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = greeting,
-                    color = CyanGlow.copy(alpha = 0.85f),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Deeli AI",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            OutlinedButton(
-                onClick = {
-                    bubbleOn = OverlayService.isRunning
-                    showSettings = true
-                },
-                border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+            // Unified single-page scrollable content: header, orb, status, feature cards, and chat messages
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp)
             ) {
-                Text(text = "Settings", color = CyanGlow, fontSize = 13.sp)
-            }
-        }
-
-        // Glowing Orb
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            GlowingOrb(
-                active = listening || loading,
-                modifier = Modifier.size(170.dp),
-                listening = listening,
-                thinking = loading
-            )
-        }
-
-        // Feature Cards
-        FeatureCards(
-            onMobile = {
-                if (listening) {
-                    stopListeningInternal()
-                    statusText = "Stopped"
-                } else {
-                    val missing = arrayOf(
-                        Manifest.permission.CALL_PHONE,
-                        Manifest.permission.READ_CONTACTS
-                    ).filter { perm ->
-                        try {
-                            ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
-                        } catch (_: Throwable) {
-                            true
+                item(key = "header") {
+                    HomeHeader(
+                        greeting = greeting,
+                        accountName = account?.name,
+                        modeLabel = if (serverMode) "Server" else provider.displayName,
+                        onSettings = {
+                            bubbleOn = OverlayService.isRunning
+                            showSettings = true
                         }
-                    }
-                    if (!requestedCallContacts && missing.isNotEmpty()) {
-                        requestedCallContacts = true
-                        try {
-                            callContactsPermissionLauncher.launch(missing.toTypedArray())
-                        } catch (_: Throwable) {
-                            requestOrStartListening()
-                        }
-                    } else {
-                        requestOrStartListening()
-                    }
-                }
-            },
-            onAccessibility = {
-                if (!isAccessibilityEnabled(context)) {
-                    showAccessibilityGuide = true
-                } else {
-                    val msg = "Accessibility is already on."
-                    statusText = msg
-                    addAssistantMessage(msg, speak = false)
-                }
-            },
-            onDocument = {
-                try {
-                    documentLauncher.launch(arrayOf("application/pdf", "image/*"))
-                } catch (_: Throwable) {
-                    showToast("Could not open the file picker.")
-                }
-            },
-            onStudy = {
-                studyTopic = ""
-                showStudyDialog = true
-            },
-            onHistory = { showHistory = true },
-            onReminders = { showReminders = true },
-            onAccount = { accountMessage = ""; showAccount = true },
-            onSettings = { testResult = ""; showSettings = true }
-        )
-
-        // Status text
-        Text(
-            text = statusText,
-            color = if (listening || loading) CyanGlow else Color.White.copy(alpha = 0.72f),
-            fontSize = 13.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-
-        // Messages
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 6.dp)
-        ) {
-            items(messages) { msg ->
-                MessageBubble(message = msg)
-            }
-        }
-
-        // Toggles: Lagatar mode + Awaz
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Continuous mode", color = Color.White, fontSize = 13.sp)
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = continuousMode,
-                    onCheckedChange = { enabled ->
-                        continuousMode = enabled
-                        if (!enabled) {
-                            cancelRetryJob()
-                            retryCount = 0
-                        } else if (!listening && !loading) {
-                            requestOrStartListening()
-                        }
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = NavyBg,
-                        checkedTrackColor = CyanGlow,
-                        uncheckedThumbColor = Color.LightGray,
-                        uncheckedTrackColor = CardBg
                     )
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Voice", color = Color.White, fontSize = 13.sp)
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = voiceEnabled,
-                    onCheckedChange = { enabled ->
-                        voiceEnabled = enabled
-                        if (!enabled) {
+                }
+
+                item(key = "orb") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        GlowingOrb(
+                            active = listening || loading || speaking,
+                            modifier = Modifier.size(216.dp),
+                            listening = listening,
+                            thinking = loading,
+                            speaking = speaking
+                        )
+                    }
+                }
+
+                item(key = "status_pill") {
+                    OrbStatusPill(
+                        statusText = statusText,
+                        listening = listening,
+                        thinking = loading,
+                        speaking = speaking,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
+
+                item(key = "features_header") {
+                    SectionHeader(
+                        title = "Capabilities",
+                        badge = "8 tools",
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                    )
+                }
+
+                item(key = "feature_cards") {
+                    FeatureCards(
+                        onMobile = {
+                            if (listening) {
+                                stopListeningInternal()
+                                statusText = "Stopped"
+                            } else {
+                                val missing = arrayOf(
+                                    Manifest.permission.CALL_PHONE,
+                                    Manifest.permission.READ_CONTACTS
+                                ).filter { perm ->
+                                    try {
+                                        ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
+                                    } catch (_: Throwable) {
+                                        true
+                                    }
+                                }
+                                if (!requestedCallContacts && missing.isNotEmpty()) {
+                                    requestedCallContacts = true
+                                    try {
+                                        callContactsPermissionLauncher.launch(missing.toTypedArray())
+                                    } catch (_: Throwable) {
+                                        requestOrStartListening()
+                                    }
+                                } else {
+                                    requestOrStartListening()
+                                }
+                            }
+                        },
+                        onAccessibility = {
+                            if (!isAccessibilityEnabled(context)) {
+                                showAccessibilityGuide = true
+                            } else {
+                                val msg = "Accessibility is already on."
+                                statusText = msg
+                                addAssistantMessage(msg, speak = false)
+                            }
+                        },
+                        onDocument = {
                             try {
-                                voiceEngine?.stop()
+                                documentLauncher.launch(arrayOf("application/pdf", "image/*"))
                             } catch (_: Throwable) {
+                                showToast("Could not open the file picker.")
+                            }
+                        },
+                        onStudy = {
+                            studyTopic = ""
+                            showStudyDialog = true
+                        },
+                        onHistory = { showHistory = true },
+                        onReminders = { showReminders = true },
+                        onAccount = { accountMessage = ""; showAccount = true },
+                        onSettings = { testResult = ""; showSettings = true }
+                    )
+                }
+
+                item(key = "chat_header") {
+                    SectionHeader(
+                        title = "Conversation",
+                        badge = if (messages.isEmpty()) null else "${messages.size}",
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                    )
+                }
+
+                if (messages.isEmpty()) {
+                    item(key = "chat_empty") {
+                        EmptyChatCard()
+                    }
+                }
+
+                itemsIndexed(
+                    items = messages,
+                    key = { index, _ -> "msg_$index" }
+                ) { _, msg ->
+                    MessageBubble(message = msg)
+                }
+            }
+
+            // Fixed frosted-glass bottom dock: toggles + glowing mic + glass input + gradient send
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF101C3A).copy(alpha = 0.92f),
+                                Color(0xFF070E22).copy(alpha = 0.97f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                CyanGlow.copy(alpha = 0.24f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    )
+                    .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlassTogglePill(
+                        label = "Continuous mode",
+                        checked = continuousMode,
+                        accent = CyanGlow,
+                        onCheckedChange = { enabled ->
+                            continuousMode = enabled
+                            if (!enabled) {
+                                cancelRetryJob()
+                                retryCount = 0
+                            } else if (!listening && !loading) {
+                                requestOrStartListening()
                             }
                         }
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = NavyBg,
-                        checkedTrackColor = CyanGlow,
-                        uncheckedThumbColor = Color.LightGray,
-                        uncheckedTrackColor = CardBg
                     )
-                )
-            }
-        }
-
-        // Bottom row: Mic 64dp cyan, OutlinedTextField, Bhejo button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .border(
-                        width = if (listening) 2.dp else 0.dp,
-                        color = if (listening) Color.White else Color.Transparent,
-                        shape = CircleShape
-                    )
-                    .clickable {
-                        if (listening) {
-                            stopListeningInternal()
-                            statusText = "Stopped"
-                        } else {
-                            requestOrStartListening()
+                    GlassTogglePill(
+                        label = "Voice",
+                        checked = voiceEnabled,
+                        accent = SoftMagenta,
+                        onCheckedChange = { enabled ->
+                            voiceEnabled = enabled
+                            if (!enabled) {
+                                try {
+                                    voiceEngine?.stop()
+                                } catch (_: Throwable) {
+                                }
+                            }
                         }
-                    },
-                color = if (listening) VioletGlow else CyanGlow,
-                shape = CircleShape
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (listening) "Stop" else "Mic",
-                        color = if (listening) Color.White else NavyBg,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
                     )
                 }
-            }
 
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                modifier = Modifier.weight(1f),
-                placeholder = {
-                    Text(
-                        text = "Type a message...",
-                        color = Color.White.copy(alpha = 0.5f),
-                        fontSize = 14.sp
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(
-                    onSend = {
-                        val toSend = inputText.trim()
-                        if (toSend.isNotEmpty()) {
-                            inputText = ""
-                            sendMessage(toSend)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlowingMicButton(
+                        listening = listening,
+                        onClick = {
+                            if (listening) {
+                                stopListeningInternal()
+                                statusText = "Stopped"
+                            } else {
+                                requestOrStartListening()
+                            }
                         }
-                    }
-                ),
-                shape = RoundedCornerShape(18.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = CyanGlow,
-                    unfocusedBorderColor = CyanGlow.copy(alpha = 0.35f),
-                    focusedContainerColor = CardBg,
-                    unfocusedContainerColor = CardBg,
-                    cursorColor = CyanGlow
-                )
-            )
+                    )
 
-            Button(
-                onClick = {
-                    val toSend = inputText.trim()
-                    if (toSend.isNotEmpty()) {
-                        inputText = ""
-                        sendMessage(toSend)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF0A1328).copy(alpha = 0.88f))
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        CyanGlow.copy(alpha = if (inputText.isNotEmpty()) 0.60f else 0.28f),
+                                        VioletGlow.copy(alpha = 0.26f)
+                                    )
+                                ),
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (inputText.isEmpty()) {
+                            Text(
+                                text = "Ask Deeli anything...",
+                                color = TextMuted,
+                                fontSize = 14.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 14.5.sp
+                            ),
+                            singleLine = true,
+                            cursorBrush = SolidColor(CyanGlow),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    val toSend = inputText.trim()
+                                    if (toSend.isNotEmpty()) {
+                                        inputText = ""
+                                        sendMessage(toSend)
+                                    }
+                                }
+                            )
+                        )
                     }
-                },
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CyanGlow,
-                    contentColor = NavyBg
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Text(text = "Send", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+
+                    GradientSendButton(
+                        enabled = inputText.isNotBlank(),
+                        onClick = {
+                            val toSend = inputText.trim()
+                            if (toSend.isNotEmpty()) {
+                                inputText = ""
+                                sendMessage(toSend)
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -1291,6 +1302,33 @@ private fun DeeliMainScreen(
                 account = null
                 showAccount = false
                 statusText = "Logged out. Guest mode."
+            },
+            onGoogleLogin = {
+                accountMessage = "Opening Google sign-in..."
+                scope.launch {
+                    when (val google = GoogleAuth.signIn(context)) {
+                        is GoogleAuth.Result.Success -> {
+                            val result = withContext(Dispatchers.IO) {
+                                ServerClient.googleLogin(google.idToken)
+                            }
+                            result.onSuccess { auth ->
+                                val acc = AccountStore.loginWithGoogle(context, auth.name, auth.email)
+                                AccountStore.saveAccountValue(context, auth.email, "server_token", auth.token)
+                                serverToken = auth.token
+                                account = acc
+                                accountMessage = ""
+                                showAccount = false
+                                showToast("Welcome, " + acc.name)
+                            }.onFailure {
+                                accountMessage = it.message ?: "Google sign-in failed on the server."
+                            }
+                        }
+                        is GoogleAuth.Result.Cancelled -> accountMessage = ""
+                        is GoogleAuth.Result.NotSetUp ->
+                            accountMessage = "Google sign-in setup is pending. Email login works meanwhile."
+                        is GoogleAuth.Result.Failure -> accountMessage = google.message
+                    }
+                }
             }
         )
     }
@@ -1322,16 +1360,25 @@ private fun DeeliMainScreen(
     }
 
     if (showStudyDialog) {
+        val studyMaxH = (LocalConfiguration.current.screenHeightDp * 0.52f).dp.coerceIn(200.dp, 460.dp)
         AlertDialog(
             onDismissRequest = { showStudyDialog = false },
-            containerColor = CardBg,
-            title = { Text("Study Flashcards", color = Color.White) },
+            containerColor = DialogSurface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Study Flashcards", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = studyMaxH)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        text = "Topic ya notes likhein:",
-                        color = CyanGlow,
-                        fontSize = 14.sp
+                        text = "Enter a topic or notes:",
+                        color = IceCyan,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium
                     )
                     OutlinedTextField(
                         value = studyTopic,
@@ -1340,18 +1387,19 @@ private fun DeeliMainScreen(
                         placeholder = {
                             Text(
                                 text = "e.g. Photosynthesis, Pakistan history...",
-                                color = Color.White.copy(alpha = 0.5f),
+                                color = Color.White.copy(alpha = 0.45f),
                                 fontSize = 13.sp
                             )
                         },
                         maxLines = 4,
+                        shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
                             focusedBorderColor = CyanGlow,
-                            unfocusedBorderColor = CyanGlow.copy(alpha = 0.35f),
-                            focusedContainerColor = NavyBg,
-                            unfocusedContainerColor = NavyBg,
+                            unfocusedBorderColor = GlassBorder,
+                            focusedContainerColor = Color(0xFF070E20),
+                            unfocusedContainerColor = Color(0xFF070E20),
                             cursorColor = CyanGlow
                         )
                     )

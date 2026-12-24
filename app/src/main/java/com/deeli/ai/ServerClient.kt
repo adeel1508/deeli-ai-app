@@ -20,6 +20,10 @@ object ServerClient {
     suspend fun login(email: String, password: String): Result<AuthResult> =
         auth("/login", JSONObject().put("email", email).put("password", password))
 
+    /** Google Sign-In: server verifies the Google ID token and returns our session. */
+    suspend fun googleLogin(idToken: String): Result<AuthResult> =
+        auth("/google-login", JSONObject().put("idToken", idToken))
+
     private suspend fun auth(path: String, body: JSONObject): Result<AuthResult> =
         withContext(Dispatchers.IO) {
             try {
