@@ -249,7 +249,7 @@ export default {
         const ttsDay = new Date().toISOString().slice(0,10);
         const ttsKey = 'tts:' + auth.email + ':' + ttsDay;
         const ttsCount = parseInt(await env.DB.get(ttsKey) || '0', 10);
-        if (ttsCount >= 50) return json({ error: 'Daily voice limit reached.' }, 429, corsHeaders);
+        if (ttsCount >= 100) return json({ error: 'Daily voice limit reached.' }, 429, corsHeaders);
         await env.DB.put(ttsKey, String(ttsCount + 1), { expirationTtl: 172800 });
 
         const geminiKeys = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
@@ -280,7 +280,7 @@ export default {
                   speechConfig: {
                     voiceConfig: {
                       prebuiltVoiceConfig: {
-                        voiceName: voice || 'Charon'
+                        voiceName: ['Charon','Puck','Fenrir'].includes(voice) ? voice : 'Charon'
                       }
                     }
                   }
