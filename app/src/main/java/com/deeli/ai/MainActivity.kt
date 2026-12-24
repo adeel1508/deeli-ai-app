@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -49,7 +52,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +92,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.util.Calendar
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import org.json.JSONObject
 
 private const val MAX_FILE_BYTES = 5 * 1024 * 1024
 private const val MAX_SPEECH_RETRIES = 5
@@ -354,6 +365,34 @@ private fun DeeliMainScreen(
     var showReminders by remember { mutableStateOf(false) }
     var showAccessibilityGuide by remember { mutableStateOf(false) }
     var showStudyDialog by remember { mutableStateOf(false) }
+    var showOnboarding by remember { mutableStateOf(!AppPrefs.bool(context, "onboarding_done", false)) }
+    var showMemories by remember { mutableStateOf(false) }
+    var showJournal by remember { mutableStateOf(false) }
+    var showNotifications by remember { mutableStateOf(false) }
+    var showScan by remember { mutableStateOf(false) }
+    var showCommands by remember { mutableStateOf(false) }
+    var showSettingsHub by remember { mutableStateOf(false) }
+    var navSelected by remember { mutableStateOf("home") }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var assistantName by remember { mutableStateOf(AppPrefs.str(context, "assistant_name", "Deeli")) }
+    var batteryPct by remember { mutableIntStateOf(-1) }
+    var weatherText by remember { mutableStateOf("Lahore") }
+    var dateText by remember { mutableStateOf(SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(Date())) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            batteryPct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        } catch (_: Throwable) {}
+        weatherText = withContext(Dispatchers.IO) {
+            try {
+                val url = URL("https://api.open-meteo.com/v1/forecast?latitude=31.55&longitude=74.34&current=temperature_2m")
+                val txt = url.openStream().bufferedReader().use { it.readText() }
+                val temp = JSONObject(txt).getJSONObject("current").getDouble("temperature_2m")
+                "Lahore " + temp.toInt() + "°C"
+            } catch (_: Throwable) { "Lahore" }
+        }
+    }
     var studyTopic by remember { mutableStateOf("") }
     var flashcards by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var pendingConfirm by remember { mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null) }
@@ -375,7 +414,7 @@ private fun DeeliMainScreen(
         if (messages.isNotEmpty()) {
             try {
                 // 6 items precede messages: header, orb, status_pill, features_header, feature_cards, chat_header
-                listState.animateScrollToItem(6 + messages.lastIndex)
+                listState.animateScrollToItem(9 + messages.lastIndex)
             } catch (_: Throwable) {
             }
         }
@@ -479,6 +518,20 @@ private fun DeeliMainScreen(
             return
         }
 
+        val lowerText = text.lowercase(Locale.ROOT)
+        if (lowerText.startsWith("yaad rakho") || text.startsWith("یاد رکھو")) {
+            val fact = text.removePrefix("yaad rakho").removePrefix("Yaad rakho")
+                .removePrefix("یاد رکھو").trim().removePrefix("ke ").removePrefix("کہ ").trim()
+            if (fact.isNotBlank()) {
+                AppPrefs.addMemory(context, fact)
+                AppPrefs.addNotification(context, "Memory save ho gayi: $fact")
+                messages.add(ChatMessage(fromUser = false, text = "Yaad kar liya: $fact"))
+                statusText = "Memory saved"
+                persistHistory()
+                return
+            }
+        }
+
         val historySnapshot = buildMergedHistory(
             if (messages.isNotEmpty()) messages.dropLast(1) else emptyList()
         )
@@ -489,6 +542,22 @@ private fun DeeliMainScreen(
             statusText = "Thinking..."
             var replyText = ""
             try {
+                val wantsCall = lowerText.contains("call") || text.contains("کال")
+                if (wantsCall && AppPrefs.bool(context, "confirm_before_calling", true)) {
+                    val deferred = CompletableDeferred<Boolean>()
+                    withContext(Dispatchers.Main) { pendingConfirm = "Call karoon? $text" to deferred }
+                    val ok = try { deferred.await() } finally {
+                        withContext(NonCancellable + Dispatchers.Main) {
+                            if (pendingConfirm?.second === deferred) pendingConfirm = null
+                        }
+                    }
+                    if (!ok) {
+                        loading = false
+                        messages.add(ChatMessage(fromUser = false, text = "Theek hai, call nahi ki."))
+                        statusText = "Ready"
+                        return@launch
+                    }
+                }
                 val localResult = try {
                     withContext(Dispatchers.IO) {
                         CommandEngine.tryLocalCommand(context, text)
@@ -542,13 +611,22 @@ private fun DeeliMainScreen(
 
                     else -> withTimeoutOrNull(60_000L) {
                         run {
+                            val mem = AppPrefs.memories(context).takeLast(10).joinToString("; ")
+                            val mood = AppPrefs.str(context, "mood", "Assistant")
+                            val lang = AppPrefs.str(context, "language", "Roman Urdu")
+                            val custom = AppPrefs.str(context, "custom_instructions", "")
+                            val fast = AppPrefs.bool(context, "fast_voice", false)
+                            val aiText = "[Assistant naam: $assistantName. Mood: $mood. Jawab ki zuban: $lang." +
+                                (if (custom.isNotBlank()) " User ki khaas hidayat: $custom." else "") +
+                                (if (mem.isNotBlank()) " User ki yaadein: $mem." else "") +
+                                (if (fast) " Jawab aik jumle me do." else "") + "] " + text
                             val serverReply = if (serverMode && serverToken.isNotBlank())
-                                ServerClient.chat(serverToken, historySnapshot, text, account?.name ?: "Adeel")
+                                ServerClient.chat(serverToken, historySnapshot, aiText, account?.name ?: "Adeel")
                             else ""
                             if (serverReply.isNotBlank() && !serverReply.startsWith("Server:"))
                                 serverReply
                             else if (keyPools.values.any { it.isNotEmpty() })
-                                KeyPool.chatWithFallback(context, accountEmail, provider, model, historySnapshot, text, account?.name ?: "Adeel")
+                                KeyPool.chatWithFallback(context, accountEmail, provider, model, historySnapshot, aiText, account?.name ?: "Adeel")
                             else serverReply.ifBlank { "Please log in first (Account card) to use server mode." }
                         }
                     } ?: "The reply took too long. Check your internet and try again."
@@ -821,6 +899,63 @@ private fun DeeliMainScreen(
         }
     }
 
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap: Bitmap? ->
+        if (bitmap == null) return@rememberLauncherForActivityResult
+        replyJob?.cancel()
+        replyJob = scope.launch {
+            loading = true
+            statusText = "Tasveer parh raha hoon..."
+            try {
+                val base64 = withContext(Dispatchers.IO) {
+                    val out = ByteArrayOutputStream()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                }
+                messages.add(ChatMessage(fromUser = true, text = "Tasveer bheji (scan)"))
+                val summary = GeminiClient.askAboutFile(apiKey, "image/jpeg", base64,
+                    "Is tasveer/document ko Roman Urdu me mukhtasir samjhao, aham baatein batao.")
+                messages.add(ChatMessage(fromUser = false, text = summary))
+                statusText = "Scan ready"
+                persistHistory()
+                speakReplyIfEnabled(summary)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Throwable) {
+                messages.add(ChatMessage(fromUser = false, text = "Scan me masla aaya. Dobara koshish karo."))
+            } finally { loading = false }
+        }
+    }
+
+    fun openMusic() {
+        try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            addAssistantMessage("Music khol raha hoon.", speak = false)
+        } catch (_: Throwable) {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                addAssistantMessage("YouTube Music khol raha hoon.", speak = false)
+            } catch (_: Throwable) { showToast("Music app nahi mili.") }
+        }
+    }
+
+    fun handleNavSelect(key: String) {
+        navSelected = key
+        when (key) {
+            "scan" -> showScan = true
+            "memories" -> showMemories = true
+            "chat" -> scope.launch {
+                try { listState.animateScrollToItem(8 + messages.size) } catch (_: Throwable) {}
+            }
+            "home" -> scope.launch {
+                try { listState.animateScrollToItem(0) } catch (_: Throwable) {}
+            }
+        }
+    }
+
     fun requestOrStartListening() {
         if (hasRecordAudioPermission(context)) {
             retryCount = 0
@@ -917,6 +1052,24 @@ private fun DeeliMainScreen(
         }
     }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = NavyBg) {
+                DrawerContent(assistantName = assistantName) { key ->
+                    scope.launch { drawerState.close() }
+                    when (key) {
+                        "home", "chat", "scan", "memories" -> handleNavSelect(key)
+                        "study" -> { studyTopic = ""; showStudyDialog = true }
+                        "documents" -> showScan = true
+                        "notifications" -> showNotifications = true
+                        "settings" -> showSettingsHub = true
+                        "account" -> { accountMessage = ""; showAccount = true }
+                    }
+                }
+            }
+        }
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -938,6 +1091,21 @@ private fun DeeliMainScreen(
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp)
             ) {
+                item(key = "menu_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Text("☰  Menu", color = CyanGlow, fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { showNotifications = true }) {
+                            Text("Notifications", color = IceCyan)
+                        }
+                    }
+                }
+
                 item(key = "header") {
                     HomeHeader(
                         greeting = greeting,
@@ -945,7 +1113,7 @@ private fun DeeliMainScreen(
                         modeLabel = if (serverMode) "Server" else provider.displayName,
                         onSettings = {
                             bubbleOn = OverlayService.isRunning
-                            showSettings = true
+                            showSettingsHub = true
                         }
                     )
                 }
@@ -974,6 +1142,18 @@ private fun DeeliMainScreen(
                         thinking = loading,
                         speaking = speaking,
                         modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
+
+                item(key = "info_cards") {
+                    InfoCardsRow(batteryPct = batteryPct, weatherText = weatherText, dateText = dateText)
+                }
+
+                item(key = "quick_cards") {
+                    QuickCardsRow(
+                        onMusic = { openMusic() },
+                        onStudy = { studyTopic = ""; showStudyDialog = true },
+                        onJournal = { showJournal = true }
                     )
                 }
 
@@ -1037,7 +1217,7 @@ private fun DeeliMainScreen(
                         onHistory = { showHistory = true },
                         onReminders = { showReminders = true },
                         onAccount = { accountMessage = ""; showAccount = true },
-                        onSettings = { testResult = ""; showSettings = true }
+                        onSettings = { showSettingsHub = true }
                     )
                 }
 
@@ -1203,8 +1383,18 @@ private fun DeeliMainScreen(
                         }
                     )
                 }
+
+                BottomNavBar(
+                    selected = navSelected,
+                    onSelect = { handleNavSelect(it) },
+                    onMic = {
+                        if (listening) { stopListeningInternal(); statusText = "Stopped" }
+                        else requestOrStartListening()
+                    }
+                )
             }
         }
+    }
     }
 
     if (showAccessibilityGuide) {
@@ -1480,6 +1670,69 @@ private fun DeeliMainScreen(
             cards = activeCards,
             onDismiss = { flashcards = null }
         )
+    }
+
+    if (showMemories) MemoriesDialog(onDismiss = { showMemories = false })
+    if (showJournal) JournalDialog(onDismiss = { showJournal = false })
+    if (showNotifications) NotificationsDialog(reminders = reminders, onDismiss = { showNotifications = false })
+    if (showCommands) CommandsGuideDialog(onDismiss = { showCommands = false })
+    if (showScan) {
+        ScanDialog(
+            onCamera = {
+                showScan = false
+                try { cameraLauncher.launch(null) } catch (_: Throwable) { showToast("Camera nahi khula.") }
+            },
+            onGallery = {
+                showScan = false
+                try { documentLauncher.launch(arrayOf("application/pdf", "image/*")) }
+                catch (_: Throwable) { showToast("File picker nahi khula.") }
+            },
+            onDismiss = { showScan = false }
+        )
+    }
+    if (showSettingsHub) {
+        SettingsHubDialog(
+            onDismiss = {
+                showSettingsHub = false
+                assistantName = AppPrefs.str(context, "assistant_name", "Deeli")
+                if (AppPrefs.bool(context, "fast_voice", false)) continuousMode = true
+            },
+            onProvider = { showSettingsHub = false; testResult = ""; showSettings = true },
+            onAccount = { showSettingsHub = false; accountMessage = ""; showAccount = true },
+            onAccessibility = {
+                showSettingsHub = false
+                if (!isAccessibilityEnabled(context)) showAccessibilityGuide = true
+                else showToast("Accessibility is already on.")
+            },
+            onMemories = { showSettingsHub = false; showMemories = true },
+            onCommands = { showSettingsHub = false; showCommands = true },
+            onBubble = { handleBubbleToggle() },
+            bubbleOn = bubbleOn
+        )
+    }
+    if (showOnboarding) {
+        Box(modifier = Modifier.fillMaxSize().background(NavyBg)) {
+            OnboardingScreen(
+                onDone = { name, assistant ->
+                    AppPrefs.putStr(context, "user_name", name)
+                    AppPrefs.putStr(context, "assistant_name", assistant.ifBlank { "Deeli" })
+                    AppPrefs.putBool(context, "onboarding_done", true)
+                    assistantName = assistant.ifBlank { "Deeli" }
+                    if (name.isNotBlank()) greeting = greetingByHour(name)
+                    showOnboarding = false
+                    AppPrefs.addNotification(context, "Deeli AI setup mukammal ho gaya.")
+                },
+                onGoogle = {
+                    AppPrefs.putBool(context, "onboarding_done", true)
+                    showOnboarding = false
+                    accountMessage = ""; showAccount = true
+                },
+                onMicPermission = {
+                    try { audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                    catch (_: Throwable) {}
+                }
+            )
+        }
     }
 
     val confirmState = pendingConfirm
