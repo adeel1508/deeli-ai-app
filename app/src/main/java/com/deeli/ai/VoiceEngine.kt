@@ -9,7 +9,10 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -58,57 +61,127 @@ class VoiceEngine(context: Context) {
         voiceName = name
     }
 
-    suspend fun speak(apiKey: String?, text: String) {
-        if (isShutdown.get()) return
+    enum class SpeakResult { CHARON, DEVICE_FALLBACK, FAILED }
+
+    /**
+     * Speaks [text] in the male Charon voice.
+     * Order: server TTS (server mode, no key needed) -> own Gemini key -> device
+     * voice as last resort only. First sentence is fetched and played first while
+     * the rest is prefetched, so the wait before speech starts stays short.
+     * Returns which voice actually spoke so the UI can say so honestly.
+     */
+    suspend fun speak(apiKey: String?, text: String, serverToken: String? = null): SpeakResult {
+        if (isShutdown.get()) return SpeakResult.FAILED
         val cleaned = cleanText(text)
-        if (cleaned.isEmpty()) return
+        if (cleaned.isEmpty()) return SpeakResult.FAILED
 
         stop()
         val myGen = generation.incrementAndGet()
         val activeVoice = voiceName
+        val key = apiKey?.trim().orEmpty()
+        val token = serverToken?.trim().orEmpty()
+        var usedCharon = false
+        var usedDevice = false
 
         try {
-            val key = apiKey?.trim().orEmpty()
-            var playedWithGemini = false
+            val chunks = chunkText(cleaned)
+            coroutineScope {
+                var nextFetch: Deferred<ByteArray?>? = null
+                for ((index, chunk) in chunks.withIndex()) {
+                    if (isShutdown.get() || generation.get() != myGen) break
+                    val fetch = nextFetch ?: async(Dispatchers.IO) {
+                        fetchChunkPcm(chunk, key, token, activeVoice, myGen)
+                    }
+                    nextFetch = if (index + 1 < chunks.size) {
+                        async(Dispatchers.IO) {
+                            fetchChunkPcm(chunks[index + 1], key, token, activeVoice, myGen)
+                        }
+                    } else null
 
-            if (key.isNotEmpty() && !isShutdown.get() && generation.get() == myGen) {
-                val pcmBytes = withContext(Dispatchers.IO) {
-                    withTimeoutOrNull(TIMEOUT_MS) {
-                        fetchGeminiTtsPcm(key, cleaned, activeVoice, myGen)
+                    val pcmBytes = try {
+                        withTimeoutOrNull(TIMEOUT_MS) { fetch.await() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (isShutdown.get() || generation.get() != myGen ||
+                        !currentCoroutineContext().isActive
+                    ) break
+
+                    var played = false
+                    if (pcmBytes != null && pcmBytes.isNotEmpty()) {
+                        played = playPcmAudio(pcmBytes, myGen)
+                        if (played) usedCharon = true
+                    }
+                    if (!played && !isShutdown.get() && generation.get() == myGen &&
+                        currentCoroutineContext().isActive
+                    ) {
+                        usedDevice = true
+                        speakWithFallbackTts(chunk, myGen)
                     }
                 }
-                if (pcmBytes != null &&
-                    pcmBytes.isNotEmpty() &&
-                    !isShutdown.get() &&
-                    generation.get() == myGen &&
-                    currentCoroutineContext().isActive
-                ) {
-                    playedWithGemini = playPcmAudio(pcmBytes, myGen)
-                }
-            }
-
-            if (!playedWithGemini &&
-                !isShutdown.get() &&
-                generation.get() == myGen &&
-                currentCoroutineContext().isActive
-            ) {
-                speakWithFallbackTts(cleaned, myGen)
+                nextFetch?.cancel()
             }
         } catch (e: CancellationException) {
             stopIfGenerationMatches(myGen)
             throw e
         } catch (_: Throwable) {
-            try {
-                if (!isShutdown.get() &&
-                    generation.get() == myGen &&
-                    currentCoroutineContext().isActive
-                ) {
-                    speakWithFallbackTts(cleaned, myGen)
-                }
+            // fall through to result below
+        }
+        return when {
+            usedDevice -> SpeakResult.DEVICE_FALLBACK
+            usedCharon -> SpeakResult.CHARON
+            else -> SpeakResult.FAILED
+        }
+    }
+
+    /** First sentence alone (fast start), remainder as one or more chunks. */
+    private fun chunkText(text: String): List<String> {
+        val sentences = text.split(Regex("(?<=[.!?\u06D4])\\s+"))
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (sentences.size <= 1) return listOf(text.take(MAX_CHUNK_LENGTH))
+        val chunks = mutableListOf(sentences.first().take(MAX_CHUNK_LENGTH))
+        var rest = sentences.drop(1).joinToString(" ")
+        while (rest.isNotEmpty()) {
+            if (rest.length <= MAX_CHUNK_LENGTH) {
+                chunks.add(rest)
+                break
+            }
+            var cut = rest.lastIndexOf(' ', MAX_CHUNK_LENGTH)
+            if (cut < MAX_CHUNK_LENGTH / 2) cut = MAX_CHUNK_LENGTH
+            chunks.add(rest.substring(0, cut).trim())
+            rest = rest.substring(cut).trim()
+        }
+        return chunks.filter { it.isNotEmpty() }
+    }
+
+    /** Server Charon first (server mode), then own Gemini key. Null = no audio. */
+    private suspend fun fetchChunkPcm(
+        chunk: String,
+        apiKey: String,
+        serverToken: String,
+        voice: String,
+        myGen: Int
+    ): ByteArray? {
+        if (generation.get() != myGen || isShutdown.get()) return null
+        if (serverToken.isNotEmpty()) {
+            val base64 = try {
+                ServerClient.tts(serverToken, chunk, voice)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
-                stopIfGenerationMatches(myGen)
+                null
+            }
+            if (!base64.isNullOrBlank()) {
+                val decoded = runCatching { Base64.decode(base64, Base64.DEFAULT) }.getOrNull()
+                if (decoded != null && decoded.isNotEmpty()) return decoded
             }
         }
+        if (apiKey.isNotEmpty() && generation.get() == myGen && !isShutdown.get()) {
+            return fetchGeminiTtsPcm(apiKey, chunk, voice, myGen)
+        }
+        return null
     }
 
     fun stop() {
@@ -579,7 +652,10 @@ class VoiceEngine(context: Context) {
         if (!voices.isNullOrEmpty()) {
             val maleVoices = voices.filter { voice ->
                 val lower = voice.name.lowercase(Locale.ROOT)
-                lower.contains("male") && !lower.contains("female")
+                !lower.contains("female") && (
+                    lower.contains("male") || lower.contains("man") ||
+                        Regex("(^|[-_ ])m([-_ ]|$)").containsMatchIn(lower)
+                    )
             }
             val selectedVoice = maleVoices.firstOrNull { voice ->
                 voice.locale.language.equals(targetLocale.language, ignoreCase = true) &&
@@ -593,6 +669,7 @@ class VoiceEngine(context: Context) {
         }
 
         runCatching { engine.setPitch(TTS_PITCH) }
+        runCatching { engine.setSpeechRate(TTS_RATE) }
     }
 
     private companion object {
@@ -606,6 +683,8 @@ class VoiceEngine(context: Context) {
         const val TIMEOUT_MS = 30_000L
         const val PLAYBACK_GRACE_MS = 5_000L
         const val POLL_INTERVAL_MS = 25L
-        const val TTS_PITCH = 0.75f
+        const val TTS_PITCH = 0.65f
+        const val TTS_RATE = 0.95f
+        const val MAX_CHUNK_LENGTH = 600
     }
 }
