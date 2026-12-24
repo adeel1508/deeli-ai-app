@@ -1,5 +1,6 @@
 export default {
   async fetch(request, env) {
+    if (!env.AUTH_SECRET) return json({error:"Server not configured."},503,{"Access-Control-Allow-Origin":"*"});
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
@@ -211,7 +212,12 @@ export default {
 
         const body = await request.json();
         const { text, voice } = body;
-        if (!text || text.length > 600) return json({ error: 'Text too long (max 600 chars)' }, 400, corsHeaders);
+        if (!text || typeof text !== 'string' || text.length > 600) return json({ error: 'Text too long (max 600 chars)' }, 400, corsHeaders);
+        const ttsDay = new Date().toISOString().slice(0,10);
+        const ttsKey = 'tts:' + auth.email + ':' + ttsDay;
+        const ttsCount = parseInt(await env.DB.get(ttsKey) || '0', 10);
+        if (ttsCount >= 50) return json({ error: 'Daily voice limit reached.' }, 429, corsHeaders);
+        await env.DB.put(ttsKey, String(ttsCount + 1), { expirationTtl: 172800 });
 
         const geminiKeys = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
         if (geminiKeys.length === 0) {

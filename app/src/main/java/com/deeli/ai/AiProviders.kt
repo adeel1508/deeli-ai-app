@@ -297,7 +297,8 @@ data class ProviderKey(
     val status: String = "Working",
     val cooldownUntil: Long = 0L
 ) {
-    val masked: String get() = if (key.length >= 4) "••••" + key.takeLast(4) else "••••"
+    val masked: String get() = if (key.length >= 12) "••••" + key.takeLast(4) else "••••"
+    override fun toString(): String = "ProviderKey(label=$label, key=$masked, status=$status)"
 }
 
 object KeyPool {
@@ -359,7 +360,7 @@ object KeyPool {
             val keys = load(context, email, prov).toMutableList()
             if (keys.isEmpty()) continue
             val now = System.currentTimeMillis()
-            val usable = keys.indices.filter { keys[it].cooldownUntil <= now }
+            val usable = keys.indices.filter { keys[it].cooldownUntil <= now && keys[it].status != "Invalid" }
                 .ifEmpty { keys.indices.toList() }
             for (idx in usable) {
                 tried++
