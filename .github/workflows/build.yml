@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,3 +39,14 @@ jobs:
         with:
           name: deeli-ai-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to GitHub Release v0.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Deeli-AI-v0.1.apk
+          if gh release view v0.1 >/dev/null 2>&1; then
+            gh release upload v0.1 Deeli-AI-v0.1.apk --clobber
+          else
+            gh release create v0.1 Deeli-AI-v0.1.apk --title "Deeli AI v0.1" --notes "Deeli AI v0.1 - chat, Urdu awaz (mardana), Settings me apni Gemini API key paste karein."
+          fi
