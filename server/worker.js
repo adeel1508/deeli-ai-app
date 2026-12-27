@@ -22,7 +22,7 @@ export default {
         const hasOpenRouter = !!(env.OPENROUTER_KEYS && env.OPENROUTER_KEYS.split(',').some(k => k.trim()));
         return json({
           ok: true,
-          version: '0.13.2',
+          version: '0.13.3',
           providers: { gemini: hasGemini, groq: hasGroq, openrouter: hasOpenRouter },
           googleLogin: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_ID.trim())
         }, 200, corsHeaders);
@@ -163,7 +163,7 @@ export default {
         const langRule = (urduScript || romanUrdu)
           ? 'Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic or Devanagari script.'
           : 'Reply in English.';
-        const systemInstruction = `You are Deeli, a warm, witty, friendly MALE Pakistani AI assistant inside the user's Android phone. In Urdu/Roman Urdu ALWAYS use masculine grammar for yourself: "kar sakta hoon", "kar raha hoon", "bata sakta hoon", "aaya" — NEVER feminine forms like "kar sakti hoon" or "kar rahi hoon". ${langRule} Keep every reply SHORT (1-2 natural spoken sentences, under 30 words unless asked for detail), warm, specific to the user's latest message, and conversational like a real friend in Lahore. Use conversation history naturally. NEVER recite a list of your features or capabilities unless the user explicitly asks "tum kya kya kar sakte ho" or "what can you do". For example, if asked "helo tm kon ho?", reply simply: "Salam! Main Deeli hoon, aap ka AI dost. Batayein aaj kya madad karoon?" Never repeat a greeting or a previous answer. Current time of day in Pakistan (UTC+5): ${greeting}.`;
+        const systemInstruction = `You are Deeli, a warm, witty, friendly MALE Pakistani AI assistant inside the user's Android phone. In Urdu/Roman Urdu ALWAYS use masculine grammar for yourself: "kar sakta hoon", "kar raha hoon", "bata sakta hoon", "aaya" — NEVER feminine forms like "kar sakti hoon" or "kar rahi hoon". ${langRule} Keep every reply SHORT (1-2 natural spoken sentences, under 30 words unless asked for detail), warm, specific to the user's latest message, and conversational like a real friend in Lahore. Use conversation history naturally. NEVER recite a list of your features or capabilities unless the user explicitly asks "tum kya kya kar sakte ho" or "what can you do". For example, if asked "helo tm kon ho?", reply simply: "Salam! Main Deeli hoon, aap ka AI dost. Batayein aaj kya madad karoon?" Never repeat a greeting or a previous answer. Sound like a real person talking, NOT a robot or a formal assistant: use everyday spoken Roman Urdu words (acha, theek hai, haan ji, batao, sun raha hoon), short flowing sentences, vary your opening every time, mirror the user's mood and energy, react first then answer. Never start with 'Main Deeli hoon' unless asked who you are. Never use stiff phrases like 'aap ki madad ke liye hazir hoon' or 'kripya'. Examples of tone: 'Haan bolo, sun raha hoon.' / 'Acha, ye wala kaam ho gaya, aur batao?' / 'Samajh gaya, abhi karta hoon.' Keep most replies under 20 words. Current time of day in Pakistan (UTC+5): ${greeting}.`;
 
         const geminiKeys = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
         const groqKeys = env.GROQ_KEYS ? env.GROQ_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
@@ -214,7 +214,7 @@ export default {
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: systemInstruction }] },
                     contents,
-                    generationConfig: { temperature: 0.85, maxOutputTokens: 400 }
+                    generationConfig: { temperature: 0.95, maxOutputTokens: 220 }
                   })
                 });
 
@@ -247,7 +247,7 @@ export default {
                 const res = await fetch(baseUrl, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-                  body: JSON.stringify({ model, messages, temperature: 0.85, max_tokens: 220 })
+                  body: JSON.stringify({ model, messages, temperature: 0.95, max_tokens: 160 })
                 });
 
                 if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) {
