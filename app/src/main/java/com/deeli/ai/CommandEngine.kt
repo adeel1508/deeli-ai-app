@@ -1297,65 +1297,57 @@ object CommandEngine {
 
     /** Safe recursive-descent arithmetic parser (no eval). */
     private fun evalArithmetic(expr: String): Double? {
-        val s = expr.replace(" ", "")
-        var pos = 0
-
-        fun parseExpr(): Double? {
-            var left = parseTerm() ?: return null
-            while (pos < s.length) {
-                val op = s[pos]
-                if (op != '+' && op != '-') break
-                pos++
-                val right = parseTerm() ?: return null
-                left = if (op == '+') left + right else left - right
-            }
-            return left
-        }
-
-        fun parseTerm(): Double? {
-            var left = parseFactor() ?: return null
-            while (pos < s.length) {
-                val op = s[pos]
-                if (op != '*' && op != '/') break
-                pos++
-                val right = parseFactor() ?: return null
-                if (op == '/') {
-                    if (right == 0.0) return Double.NaN
-                    left /= right
-                } else {
-                    left *= right
+        val parser = object {
+            val s = expr.replace(" ", "")
+            var pos = 0
+            fun parseExpr(): Double? {
+                var left = parseTerm() ?: return null
+                while (pos < s.length) {
+                    val op = s[pos]
+                    if (op != '+' && op != '-') break
+                    pos++
+                    val right = parseTerm() ?: return null
+                    left = if (op == '+') left + right else left - right
                 }
+                return left
             }
-            return left
+            fun parseTerm(): Double? {
+                var left = parseFactor() ?: return null
+                while (pos < s.length) {
+                    val op = s[pos]
+                    if (op != '*' && op != '/') break
+                    pos++
+                    val right = parseFactor() ?: return null
+                    if (op == '/') {
+                        if (right == 0.0) return Double.NaN
+                        left /= right
+                    } else left *= right
+                }
+                return left
+            }
+            fun parseFactor(): Double? {
+                if (pos >= s.length) return null
+                if (s[pos] == '+') { pos++; return parseFactor() }
+                if (s[pos] == '-') { pos++; val v = parseFactor() ?: return null; return -v }
+                if (s[pos] == '(') {
+                    pos++
+                    val v = parseExpr() ?: return null
+                    if (pos >= s.length || s[pos] != ')') return null
+                    pos++
+                    return v
+                }
+                val start = pos
+                var hasDot = false
+                while (pos < s.length && (s[pos].isDigit() || (s[pos] == '.' && !hasDot))) {
+                    if (s[pos] == '.') hasDot = true
+                    pos++
+                }
+                if (pos == start) return null
+                return s.substring(start, pos).toDoubleOrNull()
+            }
         }
-
-        fun parseFactor(): Double? {
-            if (pos >= s.length) return null
-            if (s[pos] == '+') { pos++; return parseFactor() }
-            if (s[pos] == '-') {
-                pos++
-                val v = parseFactor() ?: return null
-                return -v
-            }
-            if (s[pos] == '(') {
-                pos++
-                val v = parseExpr() ?: return null
-                if (pos >= s.length || s[pos] != ')') return null
-                pos++
-                return v
-            }
-            val start = pos
-            var hasDot = false
-            while (pos < s.length && (s[pos].isDigit() || (s[pos] == '.' && !hasDot))) {
-                if (s[pos] == '.') hasDot = true
-                pos++
-            }
-            if (pos == start) return null
-            return s.substring(start, pos).toDoubleOrNull()
-        }
-
-        val result = parseExpr() ?: return null
-        return if (pos == s.length) result else null
+        val result = parser.parseExpr() ?: return null
+        return if (parser.pos == parser.s.length) result else null
     }
 
     private fun containsAny(text: String, vararg keywords: String): Boolean {
