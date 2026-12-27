@@ -78,6 +78,11 @@
             android:foregroundServiceType="microphone" />
 
         <service
+            android:name=".ContinuousVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <service
             android:name=".OverlayService"
             android:exported="false" />
 
