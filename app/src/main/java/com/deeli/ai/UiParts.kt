@@ -712,16 +712,8 @@ internal fun LabChipGrid(
 // ---------------------------------------------------------------------------
 @Composable
 fun CosmicBackground(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "labBg")
-    val twinkle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(5200, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bgTwinkle"
-    )
+    // Static background: drawn once, no per-frame redraw (itel P55 perf).
+    val twinkle = 0.55f
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
