@@ -320,6 +320,7 @@ private fun DeeliMainScreen(
     var speaking by remember { mutableStateOf(false) }
     var continuousMode by remember { mutableStateOf(false) }
     var voiceEnabled by remember { mutableStateOf(true) }
+    var deckExpanded by remember { mutableStateOf(false) }
 
     var apiKey by remember {
         mutableStateOf(
@@ -1262,9 +1263,9 @@ private fun DeeliMainScreen(
         when (key) {
             "scan" -> showScan = true
             "memories" -> showMemories = true
-            "chat" -> scope.launch {
+            "chat" -> { deckExpanded = true; scope.launch {
                 try { listState.animateScrollToItem(8 + messages.size) } catch (_: Throwable) {}
-            }
+            } }
             "home" -> scope.launch {
                 try { listState.animateScrollToItem(0) } catch (_: Throwable) {}
             }
@@ -1460,7 +1461,7 @@ private fun DeeliMainScreen(
                             }
                             GlowingOrb(
                                 active = listening || loading || speaking,
-                                modifier = Modifier.size(248.dp),
+                                modifier = Modifier.size(300.dp),
                                 listening = listening,
                                 thinking = loading,
                                 speaking = speaking,
@@ -1604,6 +1605,18 @@ private fun DeeliMainScreen(
                     }
                 }
 
+                // Collapsed by default (reference: single nav bar); tap handle or Chat to expand input+toggles.
+                Box(
+                    modifier = Modifier.fillMaxWidth().clickable { deckExpanded = !deckExpanded }
+                        .padding(vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (deckExpanded || imeOpen) "⌄  Hide typing" else "⌃  Type or toggles",
+                        color = TextMuted, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace
+                    )
+                }
+                if (deckExpanded || imeOpen) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1716,6 +1729,7 @@ private fun DeeliMainScreen(
                     )
                 }
 
+                }
                 if (!imeOpen) {
                     BottomNavBar(
                         selected = navSelected,

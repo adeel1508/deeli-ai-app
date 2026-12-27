@@ -1028,7 +1028,7 @@ fun HomeHeader(
             Text(
                 text = parts.second,
                 color = Color.White,
-                fontSize = 30.sp,
+                fontSize = 36.sp,
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.4).sp,
@@ -1038,8 +1038,8 @@ fun HomeHeader(
             )
             Text(
                 text = "What shall we explore today?",
-                color = TextMuted.copy(alpha = 0.92f),
-                fontSize = 12.5.sp,
+                color = IceCyan.copy(alpha = 0.92f),
+                fontSize = 13.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1305,7 +1305,7 @@ fun GlowingOrb(
                 style = Stroke(width = 0.9.dp.toPx())
             )
             // 36 degree graduation ticks (major every 3rd)
-            val tickTotal = 36
+            val tickTotal = 24
             for (i in 0 until tickTotal) {
                 val a = (i.toFloat() / tickTotal) * twoPi
                 val isMajor = i % 3 == 0
@@ -1363,7 +1363,7 @@ fun GlowingOrb(
 
         // 3. Expanding energy ripples
         val rippleStrength = (0.20f + 0.38f * activeMix + 0.34f * listenMix + 0.30f * speakMix).coerceAtMost(0.95f)
-        for (k in 0 until 3) {
+        for (k in 0 until if (activeMix > 0.05f) 3 else 0) {
             val phase = (ripple + k * 0.333f) % 1f
             val rr = r * (0.96f + 0.78f * phase)
             if (rr < minDim * 0.48f) {
@@ -1381,7 +1381,7 @@ fun GlowingOrb(
         // 4. Three tilted glowing electron orbital ellipses + particle trails + luminous beads
         val orbitR = r * 1.56f
         val orbitSpeed = 1f + 0.95f * thinkMix + 0.55f * listenMix + 0.55f * speakMix
-        val segs = 28
+        val segs = 14
         for (ringIdx in 0 until 3) {
             val tiltDeg = ringIdx * 60f - 28f + spinOuter * 16f * (if (ringIdx % 2 == 0) 1f else -1f)
             val rad = tiltDeg * (PI / 180.0)
@@ -1445,7 +1445,7 @@ fun GlowingOrb(
         }
 
         // 5. Orbiting harmonic particle dust
-        val particleCount = 20
+        val particleCount = 10
         val pSpin = spinOuter * twoPi * (1f + 0.6f * activeMix)
         for (i in 0 until particleCount) {
             val baseA = (i.toFloat() / particleCount) * twoPi
@@ -1463,7 +1463,7 @@ fun GlowingOrb(
         }
 
         // 6. Harmonic voice equalizer ticks right around the core
-        val vTicks = 32
+        val vTicks = 16
         val vGain = 0.24f + 0.56f * listenMix + 0.72f * speakMix + 0.30f * thinkMix
         for (i in 0 until vTicks) {
             val a = (i.toFloat() / vTicks) * twoPi + spinOuter * twoPi * 0.25f
@@ -1483,10 +1483,10 @@ fun GlowingOrb(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.96f),
-                    primaryColor.copy(alpha = 0.88f),
-                    secondaryColor.copy(alpha = 0.76f * intensity),
-                    IndigoGlow.copy(alpha = 0.40f * intensity),
+                    Color.Transparent,
+                    secondaryColor.copy(alpha = 0.18f * intensity),
+                    primaryColor.copy(alpha = 0.55f),
+                    Color.White.copy(alpha = 0.85f),
                     Color.Transparent
                 ),
                 center = Offset(cx - r * 0.09f, cy - r * 0.09f),
@@ -1496,13 +1496,20 @@ fun GlowingOrb(
             center = center
         )
 
+        // Hollow dark center (reference plasma ring)
+        drawCircle(color = Color(0xFF020617).copy(alpha = 0.72f), radius = r * 0.52f, center = center)
+        drawCircle(
+            brush = Brush.sweepGradient(listOf(primaryColor, secondaryColor, IceCyan, primaryColor), center),
+            radius = r * 0.80f, center = center,
+            style = Stroke(width = baseR * 0.16f)
+        )
         // Internal swirling plasma clouds
         val swirlA = spinInner * twoPi
         val p1 = Offset(cx + cos(swirlA) * r * 0.20f, cy + sin(swirlA) * r * 0.20f)
         val p2 = Offset(cx - cos(swirlA * 1.3f) * r * 0.18f, cy + sin(swirlA * 1.3f) * r * 0.18f)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(secondaryColor.copy(alpha = 0.62f), Color.Transparent),
+                colors = listOf(secondaryColor.copy(alpha = 0.30f), Color.Transparent),
                 center = p1,
                 radius = r * 0.56f
             ),
@@ -1511,7 +1518,7 @@ fun GlowingOrb(
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(primaryColor.copy(alpha = 0.52f), Color.Transparent),
+                colors = listOf(primaryColor.copy(alpha = 0.26f), Color.Transparent),
                 center = p2,
                 radius = r * 0.50f
             ),
@@ -1555,9 +1562,9 @@ fun GlowingOrb(
             brush = Brush.radialGradient(
                 colors = listOf(Color.White, Color.White.copy(alpha = 0.68f + 0.22f * breath), Color.Transparent),
                 center = center,
-                radius = r * (0.30f + 0.08f * breath)
+                radius = r * (0.16f + 0.05f * breath)
             ),
-            radius = r * (0.30f + 0.08f * breath),
+            radius = r * (0.16f + 0.05f * breath),
             center = center
         )
         drawCircle(

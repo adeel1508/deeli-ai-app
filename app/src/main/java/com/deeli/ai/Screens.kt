@@ -718,12 +718,9 @@ fun BottomNavBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "MIC",
+                        text = "\uD83C\uDF99",
                         color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.4.sp
+                        fontSize = 22.sp
                     )
                 }
             }
@@ -2099,13 +2096,13 @@ private fun InfoGlassCard(
         modifier = modifier.quantumGlassPanel(
             accent = accent,
             secondaryAccent = VioletGlow,
-            cornerRadius = 14.dp,
-            fillAlpha = 0.80f,
+            cornerRadius = 18.dp,
+            fillAlpha = 0.62f,
             borderAlpha = 0.42f,
             tickLength = 7.dp
         )
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+        Column(modifier = Modifier.heightIn(min = 104.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -2131,8 +2128,7 @@ private fun InfoGlassCard(
             Text(
                 text = value,
                 color = TextPrimary,
-                fontSize = 15.sp,
-                fontFamily = FontFamily.Monospace,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
