@@ -19,7 +19,8 @@ import java.util.Locale
 
 object GeminiClient {
 
-    private const val MODEL = "gemini-helium"
+    private const val MODEL = "gemini-3.5-flash-lite"
+    private const val FALLBACK_MODEL = "gemini-helium"
     private const val ENDPOINT =
         "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
     private const val CONNECT_TIMEOUT_MS = 8_000
@@ -113,15 +114,15 @@ object GeminiClient {
                 addTurn("user", JSONObject().put("text", cleanPrompt))
             }
 
-            val light = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = "gemini-3.5-flash-lite")
+            val light = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = MODEL)
             when (light) {
                 is ApiResult.Success -> if (light.text.isNotBlank()) light.text else
-                    when (val big = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = MODEL)) {
+                    when (val big = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = FALLBACK_MODEL)) {
                         is ApiResult.Success -> big.text
                         is ApiResult.Failure -> ""
                     }
                 is ApiResult.Failure ->
-                    when (val big = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = MODEL)) {
+                    when (val big = executeGenerateContent(cleanKey, systemPrompt.trim(), contents, maxOutputTokens = 2000, model = FALLBACK_MODEL)) {
                         is ApiResult.Success -> big.text
                         is ApiResult.Failure -> ""
                     }

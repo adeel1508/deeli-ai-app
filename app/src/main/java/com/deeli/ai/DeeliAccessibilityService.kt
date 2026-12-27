@@ -524,6 +524,25 @@ class DeeliAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun typeTextAtIndex(index: Int, text: String): Boolean {
+        if (index < 0) return typeText(text)
+        return try {
+            val node = synchronized(nodesLock) {
+                val stored = lastNodes[index] ?: return@synchronized null
+                cloneNode(stored)
+            } ?: return typeText(text)
+            try {
+                try { node.refresh() } catch (_: Throwable) {}
+                if (!isSafeEditable(node)) return false
+                setNodeText(node, text)
+            } finally {
+                recycleSafely(node)
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun scrollForward(): Boolean {
         return try {
             val performed = performScrollAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)

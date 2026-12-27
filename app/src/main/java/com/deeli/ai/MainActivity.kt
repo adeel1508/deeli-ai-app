@@ -413,8 +413,11 @@ private fun DeeliMainScreen(
         } catch (_: Throwable) {}
         weatherText = withContext(Dispatchers.IO) {
             try {
-                val url = URL("https://api.open-meteo.com/v1/forecast?latitude=31.55&longitude=74.34&current=temperature_2m")
-                val txt = url.openStream().bufferedReader().use { it.readText() }
+                val conn = (URL("https://api.open-meteo.com/v1/forecast?latitude=31.55&longitude=74.34&current=temperature_2m").openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val txt = try { conn.inputStream.bufferedReader().use { it.readText() } } finally { runCatching { conn.disconnect() } }
                 val temp = JSONObject(txt).getJSONObject("current").getDouble("temperature_2m")
                 "Lahore " + temp.toInt() + "°C"
             } catch (_: Throwable) { "Lahore" }
@@ -1106,8 +1109,13 @@ private fun DeeliMainScreen(
                     Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
                 }
                 messages.add(ChatMessage(fromUser = true, text = "Tasveer bheji (scan)"))
-                val summary = GeminiClient.askAboutFile(apiKey, "image/jpeg", base64,
-                    "Is tasveer/document ko Roman Urdu me mukhtasir samjhao, aham baatein batao.")
+                val langPref = AppPrefs.str(context, "language", "Auto")
+                val scanPrompt = if (langPref.equals("English", ignoreCase = true)) {
+                    "Summarize this image/document briefly in English and highlight the key points."
+                } else {
+                    "Is tasveer/document ko Roman Urdu me mukhtasir samjhao, aham baatein batao."
+                }
+                val summary = GeminiClient.askAboutFile(apiKey, "image/jpeg", base64, scanPrompt)
                 messages.add(ChatMessage(fromUser = false, text = summary))
                 statusText = "Scan ready"
                 persistHistory()
@@ -1718,7 +1726,7 @@ private fun DeeliMainScreen(
                         AccountStore.login(context, email, password).getOrThrow()
                     }
                     withContext(Dispatchers.Main) {
-                        result.onSuccess { account = it; accountMessage = ""; showToast("Welcome, " + it.name) }
+                        result.onSuccess { account = it; serverToken = AccountStore.getAccountValue(context, it.email, "server_token").orEmpty(); accountMessage = ""; showToast("Welcome, " + it.name) }
                             .onFailure { accountMessage = it.message ?: "Login failed." }
                     }
                 }
@@ -1950,7 +1958,6 @@ private fun DeeliMainScreen(
                 showSettingsHub = false
                 assistantName = AppPrefs.str(context, "assistant_name", "Deeli")
                 onAppearanceChanged(AppPrefs.str(context, "appearance", "Dark"))
-                if (AppPrefs.bool(context, "fast_voice", false)) continuousMode = true
             },
             onProvider = { showSettingsHub = false; testResult = ""; showSettings = true },
             onAccount = { showSettingsHub = false; accountMessage = ""; showAccount = true },

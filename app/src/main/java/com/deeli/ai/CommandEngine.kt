@@ -236,7 +236,7 @@ object CommandEngine {
             handleSkills(context, trimmed, text)?.let { return it }
 
             // 0c. Local email draft (never sends)
-            handleEmailDraft(trimmed, text)?.let { return it }
+            handleEmailDraft(context, trimmed, text)?.let { return it }
 
             // 12. Screen read
             if (containsAny(
@@ -752,6 +752,10 @@ object CommandEngine {
 
     private fun handleAlarm(context: Context, text: String): Result {
         return try {
+            if (!text.contains(":") && containsAny(text, "minute", "min", "mins", "sec", "second", "منٹ", "سیکنڈ") &&
+                !containsAny(text, "baje", "am", "pm", "بجے")) {
+                return handleTimer(context, text)
+            }
             val colonMatch = Regex("""\b(\d{1,2}):(\d{2})\b""").find(text)
             var hour: Int
             var minute: Int
@@ -1063,7 +1067,7 @@ object CommandEngine {
         return null
     }
 
-    private fun handleEmailDraft(raw: String, lower: String): Result? {
+    private fun handleEmailDraft(context: Context, raw: String, lower: String): Result? {
         if (!containsAny(lower, "email draft", "draft email", "mail draft", "ای میل ڈرافٹ")) return null
         val topic = raw
             .replace(Regex("""(?i)(?:email draft banao|draft email banao|email draft|draft email|mail draft|banao|for|about|ke liye|par)"""), " ")
@@ -1071,10 +1075,11 @@ object CommandEngine {
             .replace(Regex("\\s+"), " ")
             .ifBlank { "General Update" }
         val cleanSubject = topic.replaceFirstChar { it.uppercase(Locale.ROOT) }
+        val signer = AppPrefs.str(context, "user_name", "").trim().ifBlank { "User" }
         val draft = "Subject: $cleanSubject\n\n" +
             "Assalam o alaikum,\n\n" +
             "Main yeh email \"$topic\" ke hawale se likh raha hoon. Barah-e-karam apna jawab ya feedback share kar dein.\n\n" +
-            "Shukriya,\nAdeel\n\n(Note: yeh sirf local draft hai, send nahi ki gayi.)"
+            "Shukriya,\n$signer\n\n(Note: yeh sirf local draft hai, send nahi ki gayi.)"
         return Result(true, draft)
     }
 

@@ -220,11 +220,19 @@ object OfflineSpeech {
             private set
 
         private val stopFlag = AtomicBoolean(false)
+        @Volatile
+        private var activeRecord: AudioRecord? = null
         private var thread: Thread? = null
 
         fun stop() {
             stopFlag.set(true)
             stopped = true
+            try { activeRecord?.stop() } catch (_: Throwable) {}
+            try { thread?.interrupt() } catch (_: Throwable) {}
+        }
+
+        internal fun attachRecord(record: AudioRecord?) {
+            activeRecord = record
         }
 
         internal fun start(thread: Thread) {
@@ -268,6 +276,7 @@ object OfflineSpeech {
                     onError("Audio init failed")
                     return@thread
                 }
+                session.attachRecord(audioRecord)
                 recognizer = Recognizer(model, SAMPLE_RATE.toFloat())
                 audioRecord.startRecording()
 
@@ -318,6 +327,7 @@ object OfflineSpeech {
                     onError(t.message ?: "Audio error")
                 }
             } finally {
+                session.attachRecord(null)
                 try {
                     audioRecord?.stop()
                 } catch (_: Throwable) {
@@ -352,10 +362,9 @@ object OfflineSpeech {
             "हे डेली",
             "हे दीली",
             "हे दिल्ली",
-            "डेली",
-            "दीली",
             "hey deeli",
-            "deeli"
+            "deeli sun",
+            "ok deeli"
         )
         for (v in variants) {
             if (lower.contains(v.lowercase())) {
@@ -433,7 +442,7 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
 
-        val grammarJson = "[\"हे डेली\", \"हे दीली\", \"डेली\", \"दीली\", \"[unk]\"]"
+        val grammarJson = "[\"हे डेली\", \"हे दीली\", \"हे दिल्ली\", \"सुनो डेली\", \"[unk]\"]"
         val m = model!!
 
         workerThread = thread(name = "deeli-wakeword") {
@@ -574,20 +583,18 @@ class WakeWordService : Service() {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(contentIntent)
             .setOngoing(true)
-            .setPriority(Notification.PRIORITY_LOW)
         return builder.build()
     }
 
     override fun onDestroy() {
         running = false
-        workerThread?.let {
-            try {
-                it.join(2000)
-            } catch (_: Throwable) {
-            }
-        }
+        val t = workerThread
         workerThread = null
-        releaseResources()
+        try { audioRecord?.stop() } catch (_: Throwable) {}
+        try { t?.interrupt() } catch (_: Throwable) {}
+        if (t == null) {
+            releaseResources()
+        }
         super.onDestroy()
     }
 }

@@ -17,20 +17,32 @@ export default {
 
     try {
       if (method === 'GET' && path === '/health') {
-        const geminiCount = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').filter(k => k.trim()).length : 0;
-        const groqCount = env.GROQ_KEYS ? env.GROQ_KEYS.split(',').filter(k => k.trim()).length : 0;
-        const openrouterCount = env.OPENROUTER_KEYS ? env.OPENROUTER_KEYS.split(',').filter(k => k.trim()).length : 0;
-        return json({ ok: true, providers: { gemini: geminiCount, groq: groqCount, openrouter: openrouterCount }, googleLogin: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_ID.trim()) }, 200, corsHeaders);
+        const hasGemini = !!(env.GEMINI_KEYS && env.GEMINI_KEYS.split(',').some(k => k.trim()));
+        const hasGroq = !!(env.GROQ_KEYS && env.GROQ_KEYS.split(',').some(k => k.trim()));
+        const hasOpenRouter = !!(env.OPENROUTER_KEYS && env.OPENROUTER_KEYS.split(',').some(k => k.trim()));
+        return json({
+          ok: true,
+          version: '0.10.0',
+          providers: { gemini: hasGemini, groq: hasGroq, openrouter: hasOpenRouter },
+          googleLogin: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_ID.trim())
+        }, 200, corsHeaders);
       }
 
       if (method === 'POST' && path === '/register') {
-        const body = await request.json();
-        const { name, email, password } = body;
-        if (!name || !name.trim()) return json({ error: 'Name is required' }, 400, corsHeaders);
-        if (!email || !email.includes('@')) return json({ error: 'Valid email is required' }, 400, corsHeaders);
-        if (!password || password.length < 6) return json({ error: 'Password must be at least 6 characters' }, 400, corsHeaders);
+        const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+        const regLimitKey = 'rl:reg:' + ip;
+        const regCount = parseInt(await env.DB.get(regLimitKey) || '0', 10);
+        if (regCount >= 10) return json({ error: 'Bohat zyada register koshishen. Thodi dair baad try karo.' }, 429, corsHeaders);
+        ctx.waitUntil(env.DB.put(regLimitKey, String(regCount + 1), { expirationTtl: 3600 }));
 
-        const emailLower = email.toLowerCase();
+        const body = await parseJsonBody(request);
+        if (!body) return json({ error: 'Invalid JSON request' }, 400, corsHeaders);
+        const { name, email, password } = body;
+        if (!name || typeof name !== 'string' || !name.trim() || name.trim().length > 80) return json({ error: 'Name is required' }, 400, corsHeaders);
+        if (!email || typeof email !== 'string' || !email.trim().includes('@') || email.trim().length > 200) return json({ error: 'Valid email is required' }, 400, corsHeaders);
+        if (!password || typeof password !== 'string' || password.length < 6 || password.length > 200) return json({ error: 'Password must be at least 6 characters' }, 400, corsHeaders);
+
+        const emailLower = email.trim().toLowerCase();
         const userKey = 'user:' + emailLower;
         const existing = await env.DB.get(userKey);
         if (existing) return json({ error: 'User already exists' }, 409, corsHeaders);
@@ -47,11 +59,19 @@ export default {
       }
 
       if (method === 'POST' && path === '/login') {
-        const body = await request.json();
+        const body = await parseJsonBody(request);
+        if (!body) return json({ error: 'Invalid JSON request' }, 400, corsHeaders);
         const { email, password } = body;
-        if (!email || !password) return json({ error: 'Email and password required' }, 400, corsHeaders);
+        if (!email || typeof email !== 'string' || !password || typeof password !== 'string') {
+          return json({ error: 'Email and password required' }, 400, corsHeaders);
+        }
 
-        const emailLower = email.toLowerCase();
+        const emailLower = email.trim().toLowerCase();
+        const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+        const loginLimitKey = 'rl:login:' + await sha256hex(ip + '|' + emailLower);
+        const loginCount = parseInt(await env.DB.get(loginLimitKey) || '0', 10);
+        if (loginCount >= 20) return json({ error: 'Bohat zyada login koshishen. 15 minute baad try karo.' }, 429, corsHeaders);
+        ctx.waitUntil(env.DB.put(loginLimitKey, String(loginCount + 1), { expirationTtl: 900 }));
         const userKey = 'user:' + emailLower;
         const existing = await env.DB.get(userKey);
         if (!existing) return json({ error: 'Invalid credentials' }, 401, corsHeaders);
@@ -78,7 +98,8 @@ export default {
         if (allowedAud.length === 0) {
           return json({ error: 'Google sign-in is not set up on the server yet.' }, 503, corsHeaders);
         }
-        const body = await request.json();
+        const body = await parseJsonBody(request);
+        if (!body) return json({ error: 'Invalid JSON request' }, 400, corsHeaders);
         const idToken = body && body.idToken;
         if (!idToken || typeof idToken !== 'string' || idToken.length > 8192) {
           return json({ error: 'Missing Google token' }, 400, corsHeaders);
@@ -106,20 +127,29 @@ export default {
         if (!auth) return json({ error: 'Unauthorized' }, 401, corsHeaders);
         const email = auth.email;
 
-        const body = await request.json();
+        const body = await parseJsonBody(request);
+        if (!body) return json({ error: 'Invalid JSON request' }, 400, corsHeaders);
         const { message, history, name, hard } = body;
-        if (!message || message.length > 4000) return json({ error: 'Message too long' }, 400, corsHeaders);
-        if (history && history.length > 20) return json({ error: 'History too long' }, 400, corsHeaders);
-        const shortHistory = Array.isArray(history) ? history.slice(-6) : [];
+        if (!message || typeof message !== 'string' || !message.trim() || message.length > 4000) {
+          return json({ error: 'Paigham khaali ya bohat lamba hai (max 4000 chars).' }, 400, corsHeaders);
+        }
+        if (history && (!Array.isArray(history) || history.length > 20)) {
+          return json({ error: 'History too long' }, 400, corsHeaders);
+        }
+        const shortHistory = Array.isArray(history)
+          ? history.slice(-6)
+              .filter(h => h && typeof h.text === 'string' && h.text.trim())
+              .map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', text: h.text.slice(0, 2000) }))
+          : [];
 
         const now = new Date();
         const dateStr = now.toISOString().split('T')[0];
         const countKey = 'count:' + email + ':' + dateStr;
         const currentCount = parseInt(await env.DB.get(countKey) || '0', 10);
         if (currentCount >= 100) {
-          return json({ error: 'Daily limit of 100 chats reached. Try again tomorrow.' }, 429, corsHeaders);
+          return json({ error: 'Aaj ki 100 chats ki limit poori ho gayi hai. Kal dobara koshish karo.' }, 429, corsHeaders);
         }
-        ctx.waitUntil(env.DB.put(countKey, String(currentCount + 1)));
+        ctx.waitUntil(env.DB.put(countKey, String(currentCount + 1), { expirationTtl: 172800 }));
 
         const utc5Hour = (now.getUTCHours() + 5) % 24;
         let greeting;
@@ -131,7 +161,7 @@ export default {
         const urduScript = /[\u0600-\u06FF]/.test(message);
         const romanUrdu = /\b(hai|karo|kya|mujhe|nahi|tum|sakte|kaun|batao|kholo|assalam|shukriya|theek|kaise|hoon|mera|aur|bhi|wala|wali|kar)\b/i.test(message);
         const langRule = (urduScript || romanUrdu)
-          ? 'Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic script.'
+          ? 'Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic or Devanagari script.'
           : 'Reply in English.';
         const systemInstruction = `You are Deeli AI, a MALE mobile assistant inside the user's Android phone. In Urdu/Roman Urdu ALWAYS use masculine grammar for yourself: "kar sakta hoon", "kar raha hoon", "gaya", "aaya" — NEVER feminine forms like "kar sakti hoon", "kar rahi hoon", "gayi". You CAN open apps (WhatsApp, TikTok, YouTube), make calls, send messages, turn torch on/off, set alarms/timers, change volume/brightness, take photos, and use accessibility to tap/type/scroll in other apps (confirmation before money/order/payment). Never say you are just a chatbot or cannot open apps/control the phone. If asked what you can do, list these briefly. ${langRule} Answer the user's ACTUAL latest message directly and naturally in 1-2 short sentences, using the conversation history. Do NOT repeat a greeting, do NOT re-introduce yourself, and do NOT repeat your previous reply or a canned line — every reply must fit the new message. Greet back only if the user just greeted you and you have not already greeted in this conversation. It is currently ${greeting} in Pakistan (UTC+5).`;
 
@@ -251,7 +281,8 @@ export default {
         const auth = await verifyToken(request, env.AUTH_SECRET);
         if (!auth) return json({ error: 'Unauthorized' }, 401, corsHeaders);
 
-        const body = await request.json();
+        const body = await parseJsonBody(request);
+        if (!body) return json({ error: 'Invalid JSON request' }, 400, corsHeaders);
         const { text, voice, forceProvider } = body;
         if (!text || typeof text !== 'string' || text.length > 600) return json({ error: 'Text too long (max 600 chars)' }, 400, corsHeaders);
         const maleVoice = ['Charon','Puck','Fenrir'].includes(voice) ? voice : 'Charon';
@@ -289,7 +320,10 @@ export default {
         // haarne wale ko abort kar do taake quota zaya na ho.
         const geminiOnce = async (model, signal) => {
           let retryable = false;
-          for (const key of geminiKeys) {
+          const coolStates = await Promise.all(geminiKeys.map(async (k) => !!(await env.DB.get('cool:tts:' + await sha256hex(k)))));
+          const avail = geminiKeys.filter((_, i) => !coolStates[i]);
+          const order = avail.length > 0 ? avail : geminiKeys;
+          for (const key of order) {
             try {
               const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                 method: 'POST',
@@ -307,7 +341,12 @@ export default {
                   }
                 })
               });
-              if (res.status === 429 || res.status >= 500) { retryable = true; continue; }
+              if (res.status === 429) {
+                retryable = true;
+                ctx.waitUntil(env.DB.put('cool:tts:' + await sha256hex(key), '1', { expirationTtl: 180 }));
+                continue;
+              }
+              if (res.status >= 500) { retryable = true; continue; }
               if (!res.ok) continue;
               const data = await res.json();
               const audioData = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
@@ -364,7 +403,7 @@ export default {
         }
 
         // Edge TTS Urdu mardana awaz (Asad) — muft, key nahi chahiye.
-        if (!forced || forced === 'edge') try {
+        if (env.DISABLE_EDGE_TTS !== '1' && (!forced || forced === 'edge')) try {
           const edgePcm = await edgeTtsPcm(text);
           if (edgePcm) return ttsSuccess(edgePcm, 'edge');
         } catch (e) {
@@ -649,4 +688,15 @@ function constantTimeCompare(a, b) {
     result |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
   return result === 0;
+}
+
+async function parseJsonBody(request) {
+  try {
+    const raw = await request.text();
+    if (!raw || raw.length > 65536) return null;
+    const obj = JSON.parse(raw);
+    return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : null;
+  } catch (e) {
+    return null;
+  }
 }

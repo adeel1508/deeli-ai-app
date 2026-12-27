@@ -137,10 +137,12 @@ object AgentLoop {
         var lastPackageSeen = ""
         val stepActions = mutableListOf<String>()
 
+        val agentStartedAtMs = System.currentTimeMillis()
         fun withReceipt(baseMessage: String): String {
             if (stepsRan <= 0) return baseMessage
+            val elapsedSec = ((System.currentTimeMillis() - agentStartedAtMs) / 1000L).coerceAtLeast(0L)
             val changePart = if (lastVerifiedChange.isNotBlank()) " | aakhri tabdeeli: $lastVerifiedChange" else ""
-            return "$baseMessage\n[Receipt: $stepsRan steps$changePart]"
+            return "$baseMessage\n[Receipt: $stepsRan steps, ${elapsedSec}s$changePart]"
         }
 
         try {
@@ -430,7 +432,8 @@ object AgentLoop {
                             history.add("Step $step: type skipped (empty text)")
                         } else {
                             val ok = try {
-                                service.typeText(parsed.text)
+                                if (parsed.index >= 0) service.typeTextAtIndex(parsed.index, parsed.text)
+                                else service.typeText(parsed.text)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {

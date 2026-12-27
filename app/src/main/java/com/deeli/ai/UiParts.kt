@@ -2300,7 +2300,7 @@ fun AccountDialog(
                         )
                     }
                     Text(
-                        "Guest mode works without login. Cloud sync across phones needs a Firebase project (coming in a later version); for now your account and keys stay encrypted on this phone.",
+                        "Guest mode works without login. Server mode uses the Deeli AI Cloudflare server with encrypted local token storage; your own API keys stay encrypted on this phone.",
                         color = TextMuted,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp

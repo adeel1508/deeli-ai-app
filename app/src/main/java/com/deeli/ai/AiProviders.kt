@@ -13,16 +13,29 @@ import java.net.URL
 import java.util.Calendar
 import java.util.Locale
 
-enum class AiProvider(val displayName: String, val defaultModel: String, val freeModels: List<String>) {
+enum class AiProvider(
+    val displayName: String,
+    val defaultModel: String,
+    val freeModels: List<String>,
+    val isFreeTier: Boolean = false,
+    val supportsVision: Boolean = false,
+    val agentCapable: Boolean = true
+) {
     GEMINI(
         "Gemini",
         "gemini-3.5-flash-lite",
-        listOf("gemini-3.5-flash-lite", "gemini-helium", "gemini-3.5-flash")
+        listOf("gemini-3.5-flash-lite", "gemini-helium", "gemini-3.5-flash"),
+        isFreeTier = true,
+        supportsVision = true,
+        agentCapable = true
     ),
     GROQ(
         "Groq",
         "llama-3.1-8b-instant",
-        listOf("llama-3.1-8b-instant", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile")
+        listOf("llama-3.1-8b-instant", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"),
+        isFreeTier = true,
+        supportsVision = false,
+        agentCapable = true
     ),
     OPENROUTER(
         "OpenRouter",
@@ -32,27 +45,42 @@ enum class AiProvider(val displayName: String, val defaultModel: String, val fre
             "qwen/qwen3-coder:free",
             "deepseek/deepseek-chat-v3.1:free",
             "google/gemini-2.0-flash-exp:free"
-        )
+        ),
+        isFreeTier = true,
+        supportsVision = false,
+        agentCapable = true
     ),
     OPENAI(
         "OpenAI",
         "gpt-4o-mini",
-        listOf("gpt-4o-mini", "gpt-4.1-mini")
+        listOf("gpt-4o-mini", "gpt-4.1-mini"),
+        isFreeTier = false,
+        supportsVision = true,
+        agentCapable = true
     ),
     ANTHROPIC(
         "Anthropic",
         "claude-haiku-4-5",
-        listOf("claude-haiku-4-5")
+        listOf("claude-haiku-4-5"),
+        isFreeTier = false,
+        supportsVision = true,
+        agentCapable = true
     ),
     DEEPSEEK(
         "DeepSeek",
         "deepseek-chat",
-        listOf("deepseek-chat")
+        listOf("deepseek-chat"),
+        isFreeTier = false,
+        supportsVision = false,
+        agentCapable = true
     ),
     CUSTOM(
         "Custom",
         "gpt-4o-mini",
-        listOf("gpt-4o-mini")
+        listOf("gpt-4o-mini"),
+        isFreeTier = false,
+        supportsVision = false,
+        agentCapable = true
     )
 }
 
@@ -69,7 +97,8 @@ val PROVIDER_NOTES: Map<AiProvider, String> = mapOf(
 object LanguageDetect {
     private val romanUrduWords = setOf(
         "hai", "karo", "mujhe", "kya", "nahi", "chahiye", "batao", "theek", "aap", "mera", "kaise", "hoon", "main", "kaisa", "kaisi", "acha", "shukriya", "salam", "kholo", "bhejo", "bahut", "bhai", "nhi", "hn", "kardo", "bata", "sunao", "chalao", "lagao", "band", "abhi", "kal", "aaj",
-        "tum", "sakte", "sakta", "sakti", "kaun", "kon", "kaisa", "kar", "yeh", "ye", "wo", "aur", "bhi", "mera", "meri", "tera", "wala", "wali", "khol", "assalam", "alaikum", "waalaikum", "shab", "bakhair", "subah", "raat", "kaam", "madad", "bolo", "suno", "dekho"
+        "tum", "sakte", "sakta", "sakti", "kaun", "kon", "kaisa", "kar", "yeh", "ye", "wo", "aur", "bhi", "mera", "meri", "tera", "wala", "wali", "khol", "assalam", "alaikum", "waalaikum", "shab", "bakhair", "subah", "raat", "kaam", "madad", "bolo", "suno", "dekho",
+        "haan", "ji", "kuch", "sab", "bohat", "waqt", "dost", "yaad", "naam", "phir", "zaroor", "bilkul", "shabash", "samajh"
     )
 
     fun isUrduScript(text: String): Boolean {
@@ -83,7 +112,7 @@ object LanguageDetect {
 
     fun replyLanguageInstruction(userText: String): String {
         return if (isUrduScript(userText) || isRomanUrdu(userText)) {
-            "Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic script. Keep it short (1-2 sentences)."
+            "Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic or Devanagari script. Keep it short (1-2 sentences)."
         } else {
             "Reply in English. Keep it short (1-2 sentences)."
         }
@@ -126,6 +155,19 @@ object AiProviders {
 
     const val DEFAULT_CUSTOM_BASE_URL = "https://api.openai.com/v1"
     const val DEFAULT_CUSTOM_MODEL = "gpt-4o-mini"
+
+    fun hostOf(urlStr: String): String = try {
+        URL(urlStr.trim()).host.orEmpty()
+    } catch (_: Throwable) {
+        ""
+    }
+
+    fun isCleartextRemote(urlStr: String): Boolean {
+        val clean = urlStr.trim().lowercase(Locale.ROOT)
+        if (!clean.startsWith("http://")) return false
+        val host = hostOf(clean).lowercase(Locale.ROOT)
+        return host.isNotEmpty() && host != "localhost" && host != "127.0.0.1" && host != "::1"
+    }
 
     suspend fun chat(
         provider: AiProvider,
@@ -520,46 +562,54 @@ object AiProviders {
     }
 
     private fun readResponse(conn: HttpURLConnection, providerName: String): String {
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
 
-        if (code !in 200..299) {
-            throw Exception("HTTP $code")
-        }
+            if (code !in 200..299) {
+                throw Exception("HTTP $code")
+            }
 
-        val json = JSONObject(responseText)
-        val choices = json.getJSONArray("choices")
-        if (choices.length() > 0) {
-            val message = choices.getJSONObject(0).getJSONObject("message")
-            return message.getString("content")
+            val json = JSONObject(responseText)
+            val choices = json.getJSONArray("choices")
+            if (choices.length() > 0) {
+                val message = choices.getJSONObject(0).getJSONObject("message")
+                return message.getString("content")
+            }
+            throw Exception("No content in response")
+        } finally {
+            runCatching { conn.disconnect() }
         }
-        throw Exception("No content in response")
     }
 
     private fun readAnthropicResponse(conn: HttpURLConnection): String {
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
 
-        if (code !in 200..299) {
-            throw Exception("HTTP $code")
-        }
-
-        val json = JSONObject(responseText)
-        val content = json.optJSONArray("content")
-        if (content != null && content.length() > 0) {
-            val sb = StringBuilder()
-            for (i in 0 until content.length()) {
-                val block = content.optJSONObject(i) ?: continue
-                if (block.optString("type") == "text") {
-                    sb.append(block.optString("text"))
-                }
+            if (code !in 200..299) {
+                throw Exception("HTTP $code")
             }
-            val result = sb.toString().trim()
-            if (result.isNotEmpty()) return result
+
+            val json = JSONObject(responseText)
+            val content = json.optJSONArray("content")
+            if (content != null && content.length() > 0) {
+                val sb = StringBuilder()
+                for (i in 0 until content.length()) {
+                    val block = content.optJSONObject(i) ?: continue
+                    if (block.optString("type") == "text") {
+                        sb.append(block.optString("text"))
+                    }
+                }
+                val result = sb.toString().trim()
+                if (result.isNotEmpty()) return result
+            }
+            throw Exception("No content in response")
+        } finally {
+            runCatching { conn.disconnect() }
         }
-        throw Exception("No content in response")
     }
 }
 

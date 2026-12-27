@@ -44,6 +44,13 @@ class VoiceEngine(context: Context) {
     private val trackLock = Any()
     private var currentTrack: AudioTrack? = null
 
+    private val cacheLock = Any()
+    private val pcmCache = object : LinkedHashMap<String, ByteArray>(20, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean {
+            return size > 20
+        }
+    }
+
     private val ttsLock = Any()
     private var tts: TextToSpeech? = null
     private var ttsInitialized = false
@@ -191,6 +198,13 @@ class VoiceEngine(context: Context) {
         myGen: Int
     ): ByteArray? {
         if (generation.get() != myGen || isShutdown.get()) return null
+        val cacheKey = if (chunk.length <= 120) "${voice}|${chunk.trim().lowercase(Locale.ROOT)}" else null
+        if (cacheKey != null) {
+            synchronized(cacheLock) {
+                pcmCache[cacheKey]?.let { return it }
+            }
+        }
+        var result: ByteArray? = null
         if (serverToken.isNotEmpty()) {
             val base64 = try {
                 ServerClient.tts(serverToken, chunk, voice)
@@ -201,13 +215,18 @@ class VoiceEngine(context: Context) {
             }
             if (!base64.isNullOrBlank()) {
                 val decoded = runCatching { Base64.decode(base64, Base64.DEFAULT) }.getOrNull()
-                if (decoded != null && decoded.isNotEmpty()) return decoded
+                if (decoded != null && decoded.isNotEmpty()) result = decoded
             }
         }
-        if (apiKey.isNotEmpty() && generation.get() == myGen && !isShutdown.get()) {
-            return fetchGeminiTtsPcm(apiKey, chunk, voice, myGen)
+        if (result == null && apiKey.isNotEmpty() && generation.get() == myGen && !isShutdown.get()) {
+            result = fetchGeminiTtsPcm(apiKey, chunk, voice, myGen)
         }
-        return null
+        if (result != null && cacheKey != null && result.size <= 400_000) {
+            synchronized(cacheLock) {
+                pcmCache[cacheKey] = result
+            }
+        }
+        return result
     }
 
     fun stop() {
@@ -476,11 +495,11 @@ class VoiceEngine(context: Context) {
                     if (currentTrack === track) {
                         currentTrack = null
                     }
-                    runCatching { track.pause() }
-                    runCatching { track.flush() }
-                    runCatching { track.stop() }
-                    runCatching { track.release() }
                 }
+                runCatching { track.pause() }
+                runCatching { track.flush() }
+                runCatching { track.stop() }
+                runCatching { track.release() }
             }
         }
     }
