@@ -52,13 +52,13 @@ jobs:
           name: deeli-ai-release-apk
           path: app/build/outputs/apk/release/app-release.apk
 
-      - name: Publish APK to GitHub Release v0.13.0
+      - name: Publish APK to GitHub Release v0.13.1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.13.0.apk
-          if gh release view v0.13.0 >/dev/null 2>&1; then
-            gh release upload v0.13.0 Deeli-AI-v0.13.0.apk --clobber
+          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.13.1.apk
+          if gh release view v0.13.1 >/dev/null 2>&1; then
+            gh release upload v0.13.1 Deeli-AI-v0.13.1.apk --clobber
           else
-            gh release create v0.13.0 Deeli-AI-v0.13.0.apk --title "Deeli AI v0.13.0" --notes "Deeli AI v0.13.0 - Whole-app Quantum Orb Lab scientific redesign: frosted quantum-glass instrument panels with corner ticks, orb chamber with side readout ticks, telemetry cards, transmission-log chat, floating control-deck dock, redesigned dialogs/screens/drawer. Same features: voice, agent control, accessibility, providers, local tools, skills."
+            gh release create v0.13.1 Deeli-AI-v0.13.1.apk --title "Deeli AI v0.13.1" --notes "Deeli AI v0.13.1 - Whole-app Quantum Orb Lab scientific redesign: frosted quantum-glass instrument panels with corner ticks, orb chamber with side readout ticks, telemetry cards, transmission-log chat, floating control-deck dock, redesigned dialogs/screens/drawer. Same features: voice, agent control, accessibility, providers, local tools, skills."
           fi
