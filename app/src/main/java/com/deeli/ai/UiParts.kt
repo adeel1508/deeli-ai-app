@@ -446,7 +446,8 @@ fun GlowingOrb(
     modifier: Modifier = Modifier,
     listening: Boolean = false,
     thinking: Boolean = false,
-    speaking: Boolean = false
+    speaking: Boolean = false,
+    voiceAmp: Float = 0f
 ) {
     val isListening = listening
     val isSpeaking = !listening && speaking
@@ -531,7 +532,8 @@ fun GlowingOrb(
         val intensity = 0.56f + 0.30f * activeMix + (0.16f + 0.16f * activeMix) * breath
 
         val baseR = minDim * 0.27f
-        val r = baseR * (1f + (0.03f + 0.035f * activeMix + 0.03f * listenMix + 0.04f * speakMix) * breath)
+        val ampBoost = voiceAmp.coerceIn(0f, 1f) * listenMix * 0.14f
+        val r = baseR * (1f + ampBoost + (0.03f + 0.035f * activeMix + 0.03f * listenMix + 0.04f * speakMix) * breath)
 
         val primaryStep1 = lerp(CyanGlow, AuroraMint, listenMix * 0.75f)
         val primaryStep2 = lerp(primaryStep1, SoftMagenta, thinkMix * 0.78f)
@@ -589,6 +591,53 @@ fun GlowingOrb(
                     style = Stroke(width = baseR * (0.024f + 0.016f * (listenMix + speakMix)) * (1f - 0.35f * phase))
                 )
             }
+        }
+
+        // 2b. Quantum atom orbital rings + moving electron beads (60fps single-Canvas pass)
+        val orbitR = r * 1.48f
+        val orbitSpeed = 1f + 0.9f * thinkMix + 0.5f * listenMix + 0.6f * speakMix
+        for (ringIdx in 0 until 3) {
+            val tiltDeg = ringIdx * 60f - 30f + spinOuter * 18f * (if (ringIdx % 2 == 0) 1f else -1f)
+            val rad = Math.toRadians(tiltDeg.toDouble())
+            val cosT = cos(rad).toFloat()
+            val sinT = sin(rad).toFloat()
+            val aR = orbitR
+            val bR = orbitR * (0.36f + 0.05f * ringIdx)
+            val ringColor = when (ringIdx) {
+                0 -> primaryAccent
+                1 -> secondaryAccent
+                else -> IceCyan
+            }
+            // Draw smooth tilted ellipse ring using lightweight polyline (24 segments)
+            val segs = 24
+            for (sIdx in 0 until segs) {
+                val t0 = (sIdx.toFloat() / segs) * twoPi
+                val t1 = ((sIdx + 1).toFloat() / segs) * twoPi
+                val x0 = aR * cos(t0); val y0 = bR * sin(t0)
+                val x1 = aR * cos(t1); val y1 = bR * sin(t1)
+                drawLine(
+                    color = ringColor.copy(alpha = 0.24f + 0.24f * activeMix),
+                    start = Offset(cx + x0 * cosT - y0 * sinT, cy + x0 * sinT + y0 * cosT),
+                    end = Offset(cx + x1 * cosT - y1 * sinT, cy + x1 * sinT + y1 * cosT),
+                    strokeWidth = baseR * 0.018f
+                )
+            }
+            // Moving electron bead + glow halo on each orbital
+            val eAngle = spinInner * twoPi * orbitSpeed + ringIdx * 2.094f
+            val exLocal = aR * cos(eAngle)
+            val eyLocal = bR * sin(eAngle)
+            val ex = cx + exLocal * cosT - eyLocal * sinT
+            val ey = cy + exLocal * sinT + eyLocal * cosT
+            drawCircle(
+                color = ringColor.copy(alpha = 0.45f),
+                radius = baseR * 0.095f,
+                center = Offset(ex, ey)
+            )
+            drawCircle(
+                color = Color.White,
+                radius = baseR * 0.038f,
+                center = Offset(ex, ey)
+            )
         }
 
         // 3. Delicate harmonic voice ticks (visible softly idle, vivid when listening/speaking)

@@ -407,13 +407,20 @@ private fun DeeliMainScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var assistantName by remember { mutableStateOf(AppPrefs.str(context, "assistant_name", "Deeli")) }
     var batteryPct by remember { mutableIntStateOf(-1) }
-    var weatherText by remember { mutableStateOf("Lahore") }
-    var dateText by remember { mutableStateOf(SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(Date())) }
+    var batteryCharging by remember { mutableStateOf(false) }
+    var weatherText by remember { mutableStateOf("--") }
+    var networkLabel by remember { mutableStateOf("Checking") }
+    var networkSub by remember { mutableStateOf("") }
+    var serverOnline by remember { mutableStateOf(false) }
+    var voiceAmp by remember { mutableStateOf(0f) }
 
     LaunchedEffect(Unit) {
         try {
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             batteryPct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val bIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val status = bIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            batteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         } catch (_: Throwable) {}
         weatherText = withContext(Dispatchers.IO) {
             try {
@@ -423,8 +430,58 @@ private fun DeeliMainScreen(
                 }
                 val txt = try { conn.inputStream.bufferedReader().use { it.readText() } } finally { runCatching { conn.disconnect() } }
                 val temp = JSONObject(txt).getJSONObject("current").getDouble("temperature_2m")
-                "Lahore " + temp.toInt() + "°C"
-            } catch (_: Throwable) { "Lahore" }
+                "${temp.toInt()}°C"
+            } catch (_: Throwable) { "--" }
+        }
+        // Lightweight live network + server health ping loop (every 30s while active)
+        while (true) {
+            val netResult = withContext(Dispatchers.IO) {
+                try {
+                    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                    val net = cm.activeNetwork
+                    val caps = if (net != null) cm.getNetworkCapabilities(net) else null
+                    val label = when {
+                        caps == null -> "Offline"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "4G/5G"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "LAN"
+                        else -> "Online"
+                    }
+                    val downMbps = if (caps != null && caps.linkDownstreamBandwidthKbps > 0) {
+                        caps.linkDownstreamBandwidthKbps / 1000
+                    } else 0
+                    var ok = false
+                    var pingMs = -1L
+                    if (caps != null) {
+                        val t0 = System.currentTimeMillis()
+                        val hc = (URL("https://deeli-ai-server.adeel-arif0786.workers.dev/health").openConnection() as java.net.HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = 4000
+                            readTimeout = 4000
+                        }
+                        try {
+                            ok = hc.responseCode in 200..299
+                            if (ok) pingMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        } finally {
+                            runCatching { hc.disconnect() }
+                        }
+                    }
+                    val sub = when {
+                        label == "Offline" -> "No link"
+                        pingMs > 0 && downMbps > 0 -> "${pingMs}ms · ${downMbps}M"
+                        pingMs > 0 -> "${pingMs}ms"
+                        ok -> "Server OK"
+                        else -> "Server err"
+                    }
+                    Triple(label, sub, ok)
+                } catch (_: Throwable) {
+                    Triple("Offline", "No link", false)
+                }
+            }
+            networkLabel = netResult.first
+            networkSub = netResult.second
+            serverOnline = netResult.third
+            delay(30_000L)
         }
     }
     var studyTopic by remember { mutableStateOf("") }
@@ -884,7 +941,10 @@ private fun DeeliMainScreen(
                 }
 
                 override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (getActiveRecognizer() !== sr || !listening) return
+                    voiceAmp = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
 
                 override fun onEndOfSpeech() {
@@ -1379,10 +1439,11 @@ private fun DeeliMainScreen(
                     ) {
                         GlowingOrb(
                             active = listening || loading || speaking,
-                            modifier = Modifier.size(184.dp),
+                            modifier = Modifier.size(196.dp),
                             listening = listening,
                             thinking = loading,
-                            speaking = speaking
+                            speaking = speaking,
+                            voiceAmp = if (listening) voiceAmp else 0f
                         )
                     }
                 }
@@ -1398,7 +1459,7 @@ private fun DeeliMainScreen(
                 }
 
                 item(key = "info_cards") {
-                    InfoCardsRow(batteryPct = batteryPct, weatherText = weatherText, dateText = dateText)
+                    InfoCardsRow(batteryPct = batteryPct, weatherText = weatherText, networkLabel = networkLabel, networkSub = networkSub, batteryCharging = batteryCharging, serverOnline = serverOnline)
                 }
 
                 item(key = "quick_cards") {

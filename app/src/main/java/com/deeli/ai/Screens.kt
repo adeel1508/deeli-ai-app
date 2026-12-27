@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -559,28 +560,36 @@ fun OnboardingScreen(
 fun InfoCardsRow(
     batteryPct: Int,
     weatherText: String,
-    dateText: String
+    networkLabel: String,
+    networkSub: String = "",
+    batteryCharging: Boolean = false,
+    serverOnline: Boolean = false
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         InfoGlassCard(
-            label = "Battery",
-            value = "$batteryPct%",
-            accent = CyanGlow,
+            label = "BATTERY",
+            value = if (batteryPct >= 0) "$batteryPct%" else "--",
+            subValue = if (batteryCharging) "Charging" else "Discharging",
+            accent = if (batteryCharging) AuroraMint else CyanGlow,
             modifier = Modifier.weight(1f)
         )
         InfoGlassCard(
-            label = "Weather",
+            label = "WEATHER",
             value = weatherText.ifBlank { "--" },
+            subValue = "Lahore",
             accent = IceCyan,
             modifier = Modifier.weight(1f)
         )
         InfoGlassCard(
-            label = "Date",
-            value = dateText.ifBlank { "--" },
-            accent = SoftMagenta,
+            label = "NETWORK",
+            value = networkLabel.ifBlank { "Offline" },
+            subValue = networkSub.ifBlank { if (serverOnline) "Server OK" else "No link" },
+            accent = if (serverOnline) AuroraMint else RosePulse,
             modifier = Modifier.weight(1f)
         )
     }
@@ -1772,37 +1781,56 @@ private fun InfoGlassCard(
     label: String,
     value: String,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subValue: String = ""
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = CardBg.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, GlassBorder)
+        shape = RoundedCornerShape(16.dp),
+        color = CardBg.copy(alpha = 0.74f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f))
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = label,
-                color = TextMuted,
-                fontSize = 11.sp,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(2.dp))
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Text(
+                    text = label,
+                    color = TextMuted,
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = value,
                 color = Color.White,
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
+                fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (subValue.isNotBlank()) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = subValue,
+                    color = accent.copy(alpha = 0.85f),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
