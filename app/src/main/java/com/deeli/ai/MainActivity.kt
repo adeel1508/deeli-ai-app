@@ -72,6 +72,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -108,7 +111,7 @@ private const val MAX_HISTORY_TURNS = 20
 private const val EXTRA_START_LISTENING = "start_listening"
 private const val DEFAULT_VOICE = "Charon"
 
-private val STOP_WORDS = setOf("bas", "stop", "ruko", "band karo")
+private val STOP_WORDS = setOf("bas", "bas karo", "stop", "ruko", "band karo", "chup", "quiet", "khamosh")
 
 private fun greetingByHour(name: String = "Adeel"): String = Greeting.now(name)
 
@@ -430,6 +433,7 @@ private fun DeeliMainScreen(
     var retryCount by remember { mutableIntStateOf(0) }
     var retryJob by remember { mutableStateOf<Job?>(null) }
     var replyJob by remember { mutableStateOf<Job?>(null) }
+    var listenWatchdogJob by remember { mutableStateOf<Job?>(null) }
     var agentActive by remember { mutableStateOf(false) }
     var agentPaused by remember { mutableStateOf(false) }
     var lastPartial by remember { mutableStateOf("") }
@@ -470,6 +474,8 @@ private fun DeeliMainScreen(
         try { offlineSession?.stop() } catch (_: Throwable) {}
         offlineSession = null
         WakeWordService.paused = false
+        listenWatchdogJob?.cancel()
+        listenWatchdogJob = null
         partialStableJob?.cancel()
         partialStableJob = null
         cancelRetryJob()
@@ -501,13 +507,17 @@ private fun DeeliMainScreen(
         if (voiceEnabled && engine != null && reply.isNotBlank()) {
             speaking = true
             // Awaz bante waqt status saaf dikhe, khamoshi me intezar na lage.
-            statusText = "Awaz ban rahi hai..."
+            statusText = "Preparing voice..."
             try {
                 // Server mode: male Charon voice from the server, no key needed.
                 // Own-keys mode: Charon via own Gemini key. Device voice is last
                 // resort only, and the status line says so when it happens.
                 val token = if (serverMode) serverToken else null
-                when (engine.speak(apiKey, reply, token)) {
+                when (engine.speak(apiKey, reply, token, onPlaybackStarted = {
+                    scope.launch(Dispatchers.Main) {
+                        if (speaking) statusText = "Speaking..."
+                    }
+                })) {
                     VoiceEngine.SpeakResult.DEVICE_FALLBACK ->
                         statusText = "Mardana awaz nahi mili — jawab screen par hai."
                     VoiceEngine.SpeakResult.FAILED ->
@@ -714,11 +724,15 @@ private fun DeeliMainScreen(
                             val lang = AppPrefs.str(context, "language", "Roman Urdu")
                             val custom = AppPrefs.str(context, "custom_instructions", "")
                             val fast = AppPrefs.bool(context, "fast_voice", false)
-                            val aiText = "[Assistant naam: $assistantName. Mood: $mood. Jawab ki zuban: $lang." +
-                                (if (custom.isNotBlank()) " User ki khaas hidayat: $custom." else "") +
-                                (if (mem.isNotBlank()) " User ki yaadein: $mem." else "") +
-                                (if (matchedSkills.isNotBlank()) " Relevant skills: $matchedSkills." else "") +
-                                (if (fast) " Jawab aik jumle me do." else "") + "] " + text
+                            val extraParts = buildList {
+                                if (lang.equals("English", ignoreCase = true)) add("Reply in English")
+                                if (mood.isNotBlank() && !mood.equals("Assistant", ignoreCase = true)) add("Tone: $mood")
+                                if (custom.isNotBlank()) add("User preference: $custom")
+                                if (mem.isNotBlank()) add("Remembered facts: $mem")
+                                if (matchedSkills.isNotBlank()) add("Relevant skills: $matchedSkills")
+                                if (fast) add("One short sentence only")
+                            }
+                            val aiText = if (extraParts.isEmpty()) text else "$text\n[Context: ${extraParts.joinToString("; ")}]"
                             val serverReply = if (serverMode && serverToken.isNotBlank())
                                 ServerClient.chat(serverToken, historySnapshot, aiText, account?.name ?: "Adeel")
                             else ""
@@ -787,7 +801,7 @@ private fun DeeliMainScreen(
                 context,
                 onPartial = { partial ->
                     scope.launch(Dispatchers.Main) {
-                        if (listening && partial.isNotBlank()) statusText = partial
+                        if (listening && partial.isNotBlank()) statusText = CommandEngine.displayRoman(partial)
                     }
                 },
                 onFinal = { spoken ->
@@ -830,11 +844,13 @@ private fun DeeliMainScreen(
         }
 
         cancelRetryJob()
+        listenWatchdogJob?.cancel()
         try {
             voiceEngine?.stop()
         } catch (_: Throwable) {
         }
         onDestroyRecognizer()
+        WakeWordService.paused = true
 
         try {
             val sr = SpeechRecognizer.createSpeechRecognizer(context)
@@ -842,6 +858,23 @@ private fun DeeliMainScreen(
             lastPartial = ""
             listening = true
             statusText = "Listening..."
+            listenWatchdogJob = scope.launch {
+                delay(8000L)
+                if (getActiveRecognizer() === sr && listening && lastPartial.isBlank()) {
+                    listening = false
+                    lastPartial = ""
+                    onDestroyRecognizer()
+                    WakeWordService.paused = false
+                    if (continuousMode && retryCount < MAX_SPEECH_RETRIES) {
+                        retryCount++
+                        statusText = "Kuch sunai nahi diya — dobara sun raha hoon..."
+                        scheduleRestartListening(SPEECH_RETRY_DELAY_MS)
+                    } else {
+                        retryCount = 0
+                        statusText = "Kuch sunai nahi diya. Dobara Mic dabayein."
+                    }
+                }
+            }
 
             sr.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
@@ -870,11 +903,14 @@ private fun DeeliMainScreen(
                 override fun onError(error: Int) {
                     if (getActiveRecognizer() !== sr) return
                     val heard = lastPartial.trim()
+                    listenWatchdogJob?.cancel()
+                    listenWatchdogJob = null
                     partialStableJob?.cancel()
                     partialStableJob = null
                     listening = false
                     lastPartial = ""
                     onDestroyRecognizer()
+                    WakeWordService.paused = false
                     // If we already heard words, use them instead of
                     // throwing the sentence away and listening again.
                     if (heard.isNotEmpty() &&
@@ -918,20 +954,30 @@ private fun DeeliMainScreen(
                         ""
                     }
                     if (partial.isNotEmpty()) {
+                        listenWatchdogJob?.cancel()
                         lastPartial = partial
-                        statusText = partial
-                        // If the partial stops changing, the user has
-                        // finished speaking: force the final result now
-                        // instead of waiting on the recognizer's silence
-                        // timer, which can take tens of seconds.
+                        statusText = CommandEngine.displayRoman(partial)
                         partialStableJob?.cancel()
                         partialStableJob = scope.launch {
-                            delay(1100L)
+                            delay(800L)
                             if (getActiveRecognizer() === sr && listening &&
                                 lastPartial.trim() == partial
                             ) {
                                 statusText = "Thinking..."
                                 try { sr.stopListening() } catch (_: Throwable) {}
+                                // If the recognizer still stalls after stopListening, force-dispatch partial.
+                                delay(700L)
+                                if (getActiveRecognizer() === sr && listening) {
+                                    val forced = lastPartial.trim()
+                                    listening = false
+                                    lastPartial = ""
+                                    onDestroyRecognizer()
+                                    WakeWordService.paused = false
+                                    if (forced.isNotEmpty()) {
+                                        retryCount = 0
+                                        sendMessage(forced)
+                                    }
+                                }
                             }
                         }
                     }
@@ -949,12 +995,15 @@ private fun DeeliMainScreen(
                         ""
                     }.ifEmpty { lastPartial.trim() }
 
+                    listenWatchdogJob?.cancel()
+                    listenWatchdogJob = null
                     partialStableJob?.cancel()
                     partialStableJob = null
                     listening = false
                     lastPartial = ""
                     retryCount = 0
                     onDestroyRecognizer()
+                    WakeWordService.paused = false
 
                     if (spoken.isNotEmpty()) {
                         sendMessage(spoken)
@@ -1284,12 +1333,14 @@ private fun DeeliMainScreen(
                 .imePadding()
         ) {
             // Unified single-page scrollable content: header, orb, status, feature cards, and chat messages
+            val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
+                    .fillMaxWidth()
+                    .clipToBounds(),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)
             ) {
                 item(key = "menu_row") {
                     Row(
@@ -1643,14 +1694,16 @@ private fun DeeliMainScreen(
                     )
                 }
 
-                BottomNavBar(
-                    selected = navSelected,
-                    onSelect = { handleNavSelect(it) },
-                    onMic = {
-                        if (listening) { stopListeningInternal(); statusText = "Stopped" }
-                        else requestOrStartListening()
-                    }
-                )
+                if (!imeOpen) {
+                    BottomNavBar(
+                        selected = navSelected,
+                        onSelect = { handleNavSelect(it) },
+                        onMic = {
+                            if (listening) { stopListeningInternal(); statusText = "Stopped" }
+                            else requestOrStartListening()
+                        }
+                    )
+                }
             }
         }
     }

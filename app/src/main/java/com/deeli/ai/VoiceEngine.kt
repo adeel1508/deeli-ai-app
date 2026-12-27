@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
@@ -83,7 +85,12 @@ class VoiceEngine(context: Context) {
      * the rest is prefetched, so the wait before speech starts stays short.
      * Returns which voice actually spoke so the UI can say so honestly.
      */
-    suspend fun speak(apiKey: String?, text: String, serverToken: String? = null): SpeakResult {
+    suspend fun speak(
+        apiKey: String?,
+        text: String,
+        serverToken: String? = null,
+        onPlaybackStarted: (() -> Unit)? = null
+    ): SpeakResult {
         if (isShutdown.get()) return SpeakResult.FAILED
         val cleaned = cleanText(text)
         if (cleaned.isEmpty()) return SpeakResult.FAILED
@@ -126,6 +133,7 @@ class VoiceEngine(context: Context) {
 
                     var played = false
                     if (pcmBytes != null && pcmBytes.isNotEmpty()) {
+                        if (!usedCharon) onPlaybackStarted?.invoke()
                         played = playPcmAudio(pcmBytes, myGen)
                         if (played) usedCharon = true
                     }
@@ -148,6 +156,7 @@ class VoiceEngine(context: Context) {
                         if (retryPcm != null && retryPcm.isNotEmpty() &&
                             generation.get() == myGen && !isShutdown.get()
                         ) {
+                            if (!usedCharon) onPlaybackStarted?.invoke()
                             if (playPcmAudio(retryPcm, myGen)) usedCharon = true
                         }
                     }
@@ -203,6 +212,10 @@ class VoiceEngine(context: Context) {
             synchronized(cacheLock) {
                 pcmCache[cacheKey]?.let { return it }
             }
+            readDiskCache(cacheKey)?.let { diskBytes ->
+                synchronized(cacheLock) { pcmCache[cacheKey] = diskBytes }
+                return diskBytes
+            }
         }
         var result: ByteArray? = null
         if (serverToken.isNotEmpty()) {
@@ -225,6 +238,7 @@ class VoiceEngine(context: Context) {
             synchronized(cacheLock) {
                 pcmCache[cacheKey] = result
             }
+            writeDiskCache(cacheKey, result)
         }
         return result
     }
@@ -360,7 +374,8 @@ class VoiceEngine(context: Context) {
     }
 
     private fun buildRequestJson(text: String, voice: String): String {
-        val part = JSONObject().put("text", text)
+        val directed = "Speak naturally as a warm, friendly young Pakistani male assistant in Lahore. Natural conversational pace, subtle pauses, correct Roman Urdu pronunciation. Read ONLY this text aloud:\n$text"
+        val part = JSONObject().put("text", directed)
         val content = JSONObject().put("parts", JSONArray().put(part))
         val prebuiltVoiceConfig = JSONObject().put("voiceName", voice)
         val voiceConfig = JSONObject().put("prebuiltVoiceConfig", prebuiltVoiceConfig)
@@ -715,6 +730,45 @@ class VoiceEngine(context: Context) {
 
         runCatching { engine.setPitch(TTS_PITCH) }
         runCatching { engine.setSpeechRate(TTS_RATE) }
+    }
+
+
+    private fun cacheFileFor(cacheKey: String): File? {
+        return try {
+            val dir = File(appContext.cacheDir, "deeli_tts_cache")
+            if (!dir.exists()) dir.mkdirs()
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(cacheKey.toByteArray(StandardCharsets.UTF_8))
+            val hex = digest.take(16).joinToString("") { "%02x".format(it) }
+            File(dir, "$hex.pcm")
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readDiskCache(cacheKey: String): ByteArray? {
+        return try {
+            val f = cacheFileFor(cacheKey) ?: return null
+            if (!f.exists() || f.length() <= 0L) return null
+            f.setLastModified(System.currentTimeMillis())
+            f.readBytes()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun writeDiskCache(cacheKey: String, bytes: ByteArray) {
+        if (bytes.size > 300_000) return
+        try {
+            val f = cacheFileFor(cacheKey) ?: return
+            f.writeBytes(bytes)
+            val dir = f.parentFile ?: return
+            val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
+            if (files.size > 40) {
+                files.take(files.size - 40).forEach { runCatching { it.delete() } }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private companion object {

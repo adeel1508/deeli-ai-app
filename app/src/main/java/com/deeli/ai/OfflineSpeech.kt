@@ -287,7 +287,7 @@ object OfflineSpeech {
                 var finished = false
 
                 while (!session.stopped && !finished) {
-                    if (System.currentTimeMillis() - startTime > 15000L) {
+                    if (System.currentTimeMillis() - startTime > 9000L) {
                         onError("No speech heard.")
                         finished = true
                         break
@@ -311,7 +311,7 @@ object OfflineSpeech {
                                 lastPartial = partial
                                 lastPartialTime = now
                                 onPartial(partial)
-                            } else if (now - lastPartialTime >= 900L) {
+                            } else if (now - lastPartialTime >= 800L) {
                                 val finalJson = recognizer.finalResult
                                 val finalText = parseJsonString(finalJson, "text")
                                 if (finalText.isNotEmpty()) {
@@ -381,6 +381,12 @@ class WakeWordService : Service() {
         @Volatile
         var paused: Boolean = false
 
+        @Volatile
+        var isRunning: Boolean = false
+
+        const val ACTION_TOGGLE_PAUSE = "com.deeli.ai.WAKE_TOGGLE_PAUSE"
+        const val ACTION_STOP = "com.deeli.ai.WAKE_STOP"
+
         private const val CHANNEL_ID = "wake_word"
         private const val NOTIF_ID = 1002
         private const val SAMPLE_RATE = 16000
@@ -412,6 +418,21 @@ class WakeWordService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                paused = false
+                running = false
+                isRunning = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE_PAUSE -> {
+                paused = !paused
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIF_ID, buildNotification())
+                return START_STICKY
+            }
+        }
         createNotificationChannel()
         val notification = buildNotification()
         try {
@@ -435,6 +456,7 @@ class WakeWordService : Service() {
 
         if (running) return START_STICKY
         running = true
+        isRunning = true
 
         model = OfflineSpeech.loadModel(this)
         if (model == null) {
@@ -574,20 +596,37 @@ class WakeWordService : Service() {
         val contentIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val pauseIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, WakeWordService::class.java).setAction(ACTION_TOGGLE_PAUSE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, WakeWordService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val pauseLabel = if (paused) "Resume" else "Pause"
+        val bodyText = if (paused) "Hey Deeli paused" else "Hey Deeli listening"
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Deeli AI")
-            .setContentText("Hey Deeli sun raha hoon")
+            .setContentText(bodyText)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(contentIntent)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, pauseLabel, pauseIntent).build())
+            .addAction(Notification.Action.Builder(null, "Stop", stopIntent).build())
         return builder.build()
     }
 
     override fun onDestroy() {
         running = false
+        isRunning = false
         val t = workerThread
         workerThread = null
         try { audioRecord?.stop() } catch (_: Throwable) {}

@@ -22,7 +22,7 @@ export default {
         const hasOpenRouter = !!(env.OPENROUTER_KEYS && env.OPENROUTER_KEYS.split(',').some(k => k.trim()));
         return json({
           ok: true,
-          version: '0.10.0',
+          version: '0.11.0',
           providers: { gemini: hasGemini, groq: hasGroq, openrouter: hasOpenRouter },
           googleLogin: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_ID.trim())
         }, 200, corsHeaders);
@@ -159,11 +159,11 @@ export default {
         else greeting = 'night';
 
         const urduScript = /[\u0600-\u06FF]/.test(message);
-        const romanUrdu = /\b(hai|karo|kya|mujhe|nahi|tum|sakte|kaun|batao|kholo|assalam|shukriya|theek|kaise|hoon|mera|aur|bhi|wala|wali|kar)\b/i.test(message);
+        const romanUrdu = /\b(hai|karo|kya|mujhe|nahi|tum|tm|sakte|sakta|kaun|kon|batao|kholo|assalam|salam|helo|hello|shukriya|theek|kaise|kaisa|haal|hoon|mera|meri|aur|bhi|wala|wali|kar|yaar|bhai|acha|ji|haan|nahin)\b/i.test(message);
         const langRule = (urduScript || romanUrdu)
           ? 'Reply ONLY in Roman Urdu (Latin letters), even if the user wrote Urdu script. Never use Urdu/Arabic or Devanagari script.'
           : 'Reply in English.';
-        const systemInstruction = `You are Deeli AI, a MALE mobile assistant inside the user's Android phone. In Urdu/Roman Urdu ALWAYS use masculine grammar for yourself: "kar sakta hoon", "kar raha hoon", "gaya", "aaya" — NEVER feminine forms like "kar sakti hoon", "kar rahi hoon", "gayi". You CAN open apps (WhatsApp, TikTok, YouTube), make calls, send messages, turn torch on/off, set alarms/timers, change volume/brightness, take photos, and use accessibility to tap/type/scroll in other apps (confirmation before money/order/payment). Never say you are just a chatbot or cannot open apps/control the phone. If asked what you can do, list these briefly. ${langRule} Answer the user's ACTUAL latest message directly and naturally in 1-2 short sentences, using the conversation history. Do NOT repeat a greeting, do NOT re-introduce yourself, and do NOT repeat your previous reply or a canned line — every reply must fit the new message. Greet back only if the user just greeted you and you have not already greeted in this conversation. It is currently ${greeting} in Pakistan (UTC+5).`;
+        const systemInstruction = `You are Deeli, a warm, witty, friendly MALE Pakistani AI assistant inside the user's Android phone. In Urdu/Roman Urdu ALWAYS use masculine grammar for yourself: "kar sakta hoon", "kar raha hoon", "bata sakta hoon", "aaya" — NEVER feminine forms like "kar sakti hoon" or "kar rahi hoon". ${langRule} Keep every reply SHORT (1-2 natural spoken sentences, under 30 words unless asked for detail), warm, specific to the user's latest message, and conversational like a real friend in Lahore. Use conversation history naturally. NEVER recite a list of your features or capabilities unless the user explicitly asks "tum kya kya kar sakte ho" or "what can you do". For example, if asked "helo tm kon ho?", reply simply: "Salam! Main Deeli hoon, aap ka AI dost. Batayein aaj kya madad karoon?" Never repeat a greeting or a previous answer. Current time of day in Pakistan (UTC+5): ${greeting}.`;
 
         const geminiKeys = env.GEMINI_KEYS ? env.GEMINI_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
         const groqKeys = env.GROQ_KEYS ? env.GROQ_KEYS.split(',').map(k => k.trim()).filter(k => k) : [];
@@ -330,7 +330,7 @@ export default {
                 headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
                 signal,
                 body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text }] }],
+                  contents: [{ role: 'user', parts: [{ text: `Speak naturally as a warm, friendly young Pakistani male voice assistant in Lahore. Natural conversational pace, gentle intonation, subtle pauses. Read ONLY the following text aloud with natural Roman Urdu pronunciation:\n${text}` }] }],
                   generationConfig: {
                     responseModalities: ['AUDIO'],
                     speechConfig: {
@@ -361,45 +361,23 @@ export default {
         };
 
         let groqDetail = '';
-        let raced = false;
-        if (!forced && geminiKeys.length && groqKeys.length) {
-          raced = true;
+        // Quality-first order for realistic male Pakistani Urdu:
+        // 1. Gemini Charon (warm expressive male voice with style direction)
+        // 2. Edge ur-PK-AsadNeural (native Pakistani Urdu male neural voice)
+        // 3. Groq Orpheus troy (fast fallback, English-trained)
+        // Groq English voice is intentionally NOT raced ahead of Gemini/Edge on
+        // Urdu/Roman Urdu because its pronunciation sounds synthetic compared to them.
+        if (!forced || forced === 'gemini') {
           const gCtrl = new AbortController();
-          const qCtrl = new AbortController();
+          const gTimer = setTimeout(() => gCtrl.abort(), 6500);
           try {
-            const winner = await Promise.any([
-              geminiOnce('gemini-2.5-flash-preview-tts', gCtrl.signal).then(r => {
-                if (!r.audio) throw new Error('gemini no audio');
-                qCtrl.abort();
-                return { audio: r.audio, provider: 'gemini' };
-              }),
-              groqTtsPcm(groqKeys[0], text, qCtrl.signal).then(audio => {
-                if (!audio) throw new Error('groq no audio');
-                gCtrl.abort();
-                return { audio, provider: 'groq' };
-              })
-            ]);
-            return ttsSuccess(winner.audio, winner.provider);
-          } catch (e) {
-            groqDetail = 'race: dono fail';
-          }
-        }
-
-        // Race na ho (forced test) ya dono fail hon to purana tartib:
-        // Gemini backoff ke saath (free limit kam hai, 429 par rukna lazmi).
-        if (!raced) {
-          for (let attempt = 0; attempt < 3 && (!forced || forced === 'gemini'); attempt++) {
-            const model = attempt === 2 ? 'gemini-2.5-pro-preview-tts' : 'gemini-2.5-flash-preview-tts';
-            const r = await geminiOnce(model, undefined);
+            const r = await geminiOnce('gemini-2.5-flash-preview-tts', gCtrl.signal);
             if (r.audio) return ttsSuccess(r.audio, 'gemini');
-            if (!r.retryable || attempt === 2) break;
-            await sleep(attempt === 0 ? 1500 : 3000);
+          } catch (e) {
+            groqDetail += 'gemini: timeout/error';
+          } finally {
+            clearTimeout(gTimer);
           }
-        } else {
-          // Race fail: aik aur koshish Pro TTS (alag quota) par, backoff ke baad.
-          await sleep(1500);
-          const r = await geminiOnce('gemini-2.5-pro-preview-tts', undefined);
-          if (r.audio) return ttsSuccess(r.audio, 'gemini');
         }
 
         // Edge TTS Urdu mardana awaz (Asad) — muft, key nahi chahiye.
@@ -412,7 +390,7 @@ export default {
 
         // Groq Orpheus mardana awaz (Troy). Race me pehli key fail ho chuki
         // ho to baqi keys azmao. Female/device awaz kabhi nahi.
-        const groqTryKeys = forced === 'groq' ? groqKeys : (raced ? groqKeys.slice(1) : groqKeys);
+        const groqTryKeys = groqKeys;
         for (const key of (!forced || forced === 'groq') ? groqTryKeys : []) {
           try {
             const pcmBase64 = await groqTtsPcm(key, text);
@@ -468,7 +446,7 @@ async function edgeTtsPcm(text) {
   ws.send(`X-Timestamp:${ts}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
     '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"raw-24khz-16bit-mono-pcm"}}}}');
   const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='ur-PK'>` +
-    `<voice name='ur-PK-AsadNeural'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>${escaped}</prosody></voice></speak>`;
+    `<voice name='ur-PK-AsadNeural'><prosody pitch='-2Hz' rate='-4%' volume='+0%'>${escaped}</prosody></voice></speak>`;
   ws.send(`X-RequestId:${connId}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${ts}Z\r\nPath:ssml\r\n\r\n${ssml}`);
 
   const parts = [];
