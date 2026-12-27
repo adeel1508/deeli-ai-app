@@ -318,7 +318,7 @@ private fun DeeliMainScreen(
     var listening by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
-    var continuousMode by remember { mutableStateOf(false) }
+    var continuousMode by remember { mutableStateOf(AppPrefs.bool(context, "continuous_mode", false)) }
     var voiceEnabled by remember { mutableStateOf(true) }
     var deckExpanded by remember { mutableStateOf(false) }
 
@@ -510,6 +510,35 @@ private fun DeeliMainScreen(
     LaunchedEffect(resumeRefreshTrigger) {
         bubbleOn = OverlayService.isRunning
         greeting = greetingByHour(account?.name ?: "Adeel")
+        // App wapas aaye aur continuous on tha to mic khud khul jaye.
+        if (continuousMode && !listening && !loading && !speaking) {
+            ContinuousVoiceService.start(context)
+            if (OverlayService.canDraw(context)) OverlayService.start(context)
+            scheduleRestartListening(400L)
+        }
+    }
+
+    // Continuous watchdog: mic kisi bhi wajah se band ho (doosri app khulna,
+    // recognizer error, jawab ke baad) to khud dobara kholo. Band sirf
+    // "bas/ruko/chup", toggle off ya notification Stop par hota hai.
+    LaunchedEffect(continuousMode) {
+        if (continuousMode) {
+            ContinuousVoiceService.start(context)
+            if (OverlayService.canDraw(context)) OverlayService.start(context)
+        }
+        while (continuousMode) {
+            delay(1500L)
+            if (ContinuousVoiceService.stopRequested) {
+                continuousMode = false
+                AppPrefs.putBool(context, "continuous_mode", false)
+                stopListeningInternal()
+                statusText = "Stopped"
+                break
+            }
+            if (!listening && !loading && !speaking && hasRecordAudioPermission(context)) {
+                startListeningHolder[0].invoke()
+            }
+        }
     }
 
     LaunchedEffect(messages.size) {
@@ -553,15 +582,16 @@ private fun DeeliMainScreen(
         cancelRetryJob()
         retryJob = scope.launch {
             delay(delayMs)
-            if (continuousMode && !listening && !loading && !speaking && hasRecordAudioPermission(context)) {
-                retryCount = 0
-                startListeningHolder[0].invoke()
-            }
-            // Watchdog: recognizer sometimes dies silently; if continuous mode
-            // is still on and mic never opened, try once more.
-            delay(1200L)
-            if (continuousMode && !listening && !loading && !speaking && hasRecordAudioPermission(context)) {
-                startListeningHolder[0].invoke()
+            var tries = 0
+            while (continuousMode && tries < 20) {
+                if (!listening && !loading && !speaking && hasRecordAudioPermission(context)) {
+                    startListeningHolder[0].invoke()
+                    delay(1200L)
+                    if (listening) break
+                } else {
+                    delay(800L)
+                }
+                tries++
             }
         }
     }
@@ -634,6 +664,8 @@ private fun DeeliMainScreen(
         val normalized = CommandEngine.normalizeCommand(text)
         if (normalized in STOP_WORDS) {
             continuousMode = false
+            AppPrefs.putBool(context, "continuous_mode", false)
+            ContinuousVoiceService.stop(context)
             retryCount = 0
             stopListeningInternal()
             AgentControl.requestStop()
@@ -883,10 +915,10 @@ private fun DeeliMainScreen(
                         listening = false
                         offlineSession = null
                         WakeWordService.paused = false
-                        if (continuousMode && retryCount < MAX_SPEECH_RETRIES) {
+                        if (continuousMode) {
                             retryCount++
-                            statusText = "$err Dobara sun raha hoon ($retryCount/$MAX_SPEECH_RETRIES)..."
-                            scheduleRestartListening(SPEECH_RETRY_DELAY_MS)
+                            statusText = "Dobara sun raha hoon..."
+                            scheduleRestartListening(minOf(4000L, SPEECH_RETRY_DELAY_MS * retryCount))
                         } else {
                             retryCount = 0
                             statusText = err
@@ -929,10 +961,10 @@ private fun DeeliMainScreen(
                     lastPartial = ""
                     onDestroyRecognizer()
                     WakeWordService.paused = false
-                    if (continuousMode && retryCount < MAX_SPEECH_RETRIES) {
+                    if (continuousMode) {
                         retryCount++
-                        statusText = "Kuch sunai nahi diya — dobara sun raha hoon..."
-                        scheduleRestartListening(SPEECH_RETRY_DELAY_MS)
+                        statusText = "Sun raha hoon... bolo"
+                        scheduleRestartListening(400L)
                     } else {
                         retryCount = 0
                         statusText = "Kuch sunai nahi diya. Dobara Mic dabayein."
@@ -996,14 +1028,9 @@ private fun DeeliMainScreen(
                     }
 
                     if (continuousMode) {
-                        if (retryCount < MAX_SPEECH_RETRIES) {
-                            retryCount++
-                            statusText = "$errMsg Dobara sun raha hoon ($retryCount/$MAX_SPEECH_RETRIES)..."
-                            scheduleRestartListening(SPEECH_RETRY_DELAY_MS)
-                        } else {
-                            retryCount = 0
-                            statusText = "$errMsg Dobara Mic dabayein."
-                        }
+                        retryCount++
+                        statusText = "Dobara sun raha hoon..."
+                        scheduleRestartListening(minOf(4000L, SPEECH_RETRY_DELAY_MS * retryCount))
                     } else {
                         statusText = errMsg
                     }
@@ -1630,11 +1657,15 @@ private fun DeeliMainScreen(
                         accent = CyanGlow,
                         onCheckedChange = { enabled ->
                             continuousMode = enabled
+                            AppPrefs.putBool(context, "continuous_mode", enabled)
                             if (!enabled) {
                                 cancelRetryJob()
                                 retryCount = 0
-                            } else if (!listening && !loading) {
-                                requestOrStartListening()
+                                ContinuousVoiceService.stop(context)
+                            } else {
+                                ContinuousVoiceService.start(context)
+                                if (OverlayService.canDraw(context)) OverlayService.start(context)
+                                if (!listening && !loading) requestOrStartListening()
                             }
                         }
                     )
@@ -1666,6 +1697,10 @@ private fun DeeliMainScreen(
                                 stopListeningInternal()
                                 statusText = "Stopped"
                             } else {
+                                // Barge-in: bolte hue mic dabao to awaz ruk kar sunna shuru.
+                                try { voiceEngine?.stop() } catch (_: Throwable) {}
+                                speaking = false
+                                replyJob?.cancel()
                                 requestOrStartListening()
                             }
                         }
