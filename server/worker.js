@@ -369,7 +369,7 @@ export default {
         // Urdu/Roman Urdu because its pronunciation sounds synthetic compared to them.
         if (!forced || forced === 'gemini') {
           const gCtrl = new AbortController();
-          const gTimer = setTimeout(() => gCtrl.abort(), 6500);
+          const gTimer = setTimeout(() => gCtrl.abort(), 9000);
           try {
             const r = await geminiOnce('gemini-2.5-flash-preview-tts', gCtrl.signal);
             if (r.audio) return ttsSuccess(r.audio, 'gemini');
