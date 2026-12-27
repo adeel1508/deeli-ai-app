@@ -20,6 +20,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,7 +85,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1423,15 +1427,6 @@ private fun DeeliMainScreen(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item(key = "sys_strip", contentType = "strip") {
-                    InstrumentLabel(
-                        text = "Quantum Orb Lab",
-                        accent = CyanGlow,
-                        rightTag = "SYS.01 · ONLINE",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                    )
-                }
-
                 item(key = "header", contentType = "header") {
                     HomeHeader(
                         greeting = greeting,
@@ -1447,183 +1442,62 @@ private fun DeeliMainScreen(
                     )
                 }
 
-                item(key = "orb_chamber", contentType = "orb") {
-                    // Orb chamber: frosted quantum-glass instrument housing with
-                    // corner ticks, side readout ticks and the status readout inside.
+                item(key = "info_cards", contentType = "cards") {
+                    InfoCardsRow(batteryPct = batteryPct, weatherText = weatherText, networkLabel = networkLabel, networkSub = networkSub, batteryCharging = batteryCharging, serverOnline = serverOnline)
+                }
+
+                item(key = "orb_stage", contentType = "orb") {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .quantumGlassPanel(
-                                accent = VioletGlow,
-                                secondaryAccent = CyanGlow,
-                                cornerRadius = 26.dp,
-                                fillAlpha = 0.52f,
-                                borderAlpha = 0.44f,
-                                tickLength = 13.dp
-                            )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        InstrumentLabel(
-                            text = "Core · Orb-01",
-                            accent = IceCyan,
-                            rightTag = when {
-                                listening -> "Listening"
-                                loading -> "Thinking"
-                                speaking -> "Speaking"
-                                else -> "Standby"
-                            }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                repeat(5) { i ->
-                                    Box(
-                                        modifier = Modifier
-                                            .width(if (i == 2) 14.dp else 9.dp)
-                                            .height(2.dp)
-                                            .clip(RoundedCornerShape(1.dp))
-                                            .background(IceCyan.copy(alpha = if (listening) 0.95f else 0.38f + i * 0.08f))
-                                    )
-                                }
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("ORB CORE", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
+                                Text(if (listening) "LISTENING" else if (speaking) "SPEAKING" else if (loading) "THINKING" else "ACTIVE", color = IceCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                Text("NEURAL SYNC", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
                             }
                             GlowingOrb(
                                 active = listening || loading || speaking,
-                                modifier = Modifier.size(204.dp),
+                                modifier = Modifier.size(248.dp),
                                 listening = listening,
                                 thinking = loading,
                                 speaking = speaking,
                                 voiceAmp = if (listening) voiceAmp else 0f
                             )
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                horizontalAlignment = Alignment.End
-                            ) {
-                                repeat(5) { i ->
-                                    Box(
-                                        modifier = Modifier
-                                            .width(if (i == 2) 14.dp else 9.dp)
-                                            .height(2.dp)
-                                            .clip(RoundedCornerShape(1.dp))
-                                            .background(SoftMagenta.copy(alpha = if (speaking) 0.95f else 0.38f + i * 0.08f))
-                                    )
-                                }
+                            Column(modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("LAB.01", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
+                                Text("3 ORBITS", color = SoftMagenta, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                Text("Q-ORB", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
                             }
                         }
                         OrbStatusPill(
                             statusText = statusText,
                             listening = listening,
                             thinking = loading,
-                            speaking = speaking,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                            speaking = speaking
                         )
                     }
                 }
 
-                item(key = "telemetry_label", contentType = "strip") {
-                    InstrumentLabel(
-                        text = "Telemetry",
-                        accent = CyanGlow,
-                        rightTag = "Live",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp)
-                    )
-                }
-
-                item(key = "info_cards", contentType = "cards") {
-                    InfoCardsRow(batteryPct = batteryPct, weatherText = weatherText, networkLabel = networkLabel, networkSub = networkSub, batteryCharging = batteryCharging, serverOnline = serverOnline)
-                }
-
-                item(key = "quick_cards", contentType = "cards") {
-                    Box(modifier = Modifier.padding(horizontal = 12.dp)) {
-                    QuickCardsRow(
-                        onMusic = { openMusic() },
-                        onStudy = { studyTopic = ""; showStudyDialog = true },
-                        onJournal = { showJournal = true }
-                    )
-                    }
-                }
-
-                item(key = "features_header", contentType = "strip") {
-                    SectionHeader(
-                        title = "Capabilities",
-                        badge = "8 tools",
-                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                    )
-                }
-
-                item(key = "feature_cards", contentType = "cards") {
-                    FeatureCards(
-                        onMobile = {
-                            if (listening) {
-                                stopListeningInternal()
-                                statusText = "Stopped"
-                            } else {
-                                val missing = arrayOf(
-                                    Manifest.permission.CALL_PHONE,
-                                    Manifest.permission.READ_CONTACTS
-                                ).filter { perm ->
-                                    try {
-                                        ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
-                                    } catch (_: Throwable) {
-                                        true
-                                    }
-                                }
-                                if (!requestedCallContacts && missing.isNotEmpty()) {
-                                    requestedCallContacts = true
-                                    try {
-                                        callContactsPermissionLauncher.launch(missing.toTypedArray())
-                                    } catch (_: Throwable) {
-                                        requestOrStartListening()
-                                    }
-                                } else {
-                                    requestOrStartListening()
-                                }
+                item(key = "suggestion_chips", contentType = "chips") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Summarize my day", "Give me an idea", "Plan tomorrow").forEach { chip ->
+                            Box(
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
+                                    .background(CardBg.copy(alpha = 0.72f))
+                                    .border(1.dp, GlassBorder, RoundedCornerShape(50))
+                                    .clickable { sendMessage(chip) }
+                                    .padding(horizontal = 6.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(chip, color = IceCyan, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        },
-                        onAccessibility = {
-                            if (!isAccessibilityEnabled(context)) {
-                                showAccessibilityGuide = true
-                            } else {
-                                val msg = "Accessibility is already on."
-                                statusText = msg
-                                addAssistantMessage(msg, speak = false)
-                            }
-                        },
-                        onDocument = {
-                            try {
-                                documentLauncher.launch(arrayOf("application/pdf", "image/*"))
-                            } catch (_: Throwable) {
-                                showToast("Could not open the file picker.")
-                            }
-                        },
-                        onStudy = {
-                            studyTopic = ""
-                            showStudyDialog = true
-                        },
-                        onHistory = { showHistory = true },
-                        onReminders = { showReminders = true },
-                        onAccount = { accountMessage = ""; showAccount = true },
-                        onSettings = { showSettingsHub = true }
-                    )
-                }
-
-                item(key = "chat_header", contentType = "strip") {
-                    InstrumentLabel(
-                        text = "Transmission Log",
-                        accent = SoftMagenta,
-                        rightTag = if (messages.isEmpty()) "Ready" else "${messages.size} msg",
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
-                    )
-                }
-
-                if (messages.isEmpty()) {
-                    item(key = "chat_empty", contentType = "empty") {
-                        EmptyChatCard()
+                        }
                     }
                 }
 
@@ -1641,7 +1515,7 @@ private fun DeeliMainScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
                     .quantumGlassPanel(
                         accent = CyanGlow,
                         secondaryAccent = VioletGlow,
@@ -1650,21 +1524,9 @@ private fun DeeliMainScreen(
                         borderAlpha = 0.46f,
                         tickLength = 11.dp
                     )
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                InstrumentLabel(
-                    text = "Control Deck",
-                    accent = CyanGlow,
-                    rightTag = when {
-                        listening -> "Mic live"
-                        loading -> "Processing"
-                        speaking -> "Voice out"
-                        else -> "Ready"
-                    },
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-
                 if (loading || agentActive || AgentControl.running) {
                     Column(
                         modifier = Modifier
