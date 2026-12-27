@@ -514,30 +514,6 @@ private fun DeeliMainScreen(
         if (continuousMode && !listening && !loading && !speaking) {
             ContinuousVoiceService.start(context)
             if (OverlayService.canDraw(context)) OverlayService.start(context)
-            scheduleRestartListening(400L)
-        }
-    }
-
-    // Continuous watchdog: mic kisi bhi wajah se band ho (doosri app khulna,
-    // recognizer error, jawab ke baad) to khud dobara kholo. Band sirf
-    // "bas/ruko/chup", toggle off ya notification Stop par hota hai.
-    LaunchedEffect(continuousMode) {
-        if (continuousMode) {
-            ContinuousVoiceService.start(context)
-            if (OverlayService.canDraw(context)) OverlayService.start(context)
-        }
-        while (continuousMode) {
-            delay(1500L)
-            if (ContinuousVoiceService.stopRequested) {
-                continuousMode = false
-                AppPrefs.putBool(context, "continuous_mode", false)
-                stopListeningInternal()
-                statusText = "Stopped"
-                break
-            }
-            if (!listening && !loading && !speaking && hasRecordAudioPermission(context)) {
-                startListeningHolder[0].invoke()
-            }
         }
     }
 
@@ -592,6 +568,29 @@ private fun DeeliMainScreen(
                     delay(800L)
                 }
                 tries++
+            }
+        }
+    }
+
+    // Continuous watchdog: mic kisi bhi wajah se band ho (doosri app khulna,
+    // recognizer error, jawab ke baad) to khud dobara kholo. Band sirf
+    // "bas/ruko/chup", toggle off ya notification Stop par hota hai.
+    LaunchedEffect(continuousMode) {
+        if (continuousMode) {
+            ContinuousVoiceService.start(context)
+            if (OverlayService.canDraw(context)) OverlayService.start(context)
+        }
+        while (continuousMode) {
+            delay(1500L)
+            if (ContinuousVoiceService.stopRequested) {
+                continuousMode = false
+                AppPrefs.putBool(context, "continuous_mode", false)
+                stopListeningInternal()
+                statusText = "Stopped"
+                break
+            }
+            if (!listening && !loading && !speaking && hasRecordAudioPermission(context)) {
+                startListeningHolder[0].invoke()
             }
         }
     }
@@ -964,8 +963,7 @@ private fun DeeliMainScreen(
                     if (continuousMode) {
                         retryCount++
                         statusText = "Sun raha hoon... bolo"
-                        scheduleRestartListening(400L)
-                    } else {
+                                } else {
                         retryCount = 0
                         statusText = "Kuch sunai nahi diya. Dobara Mic dabayein."
                     }
