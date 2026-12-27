@@ -4,17 +4,26 @@ import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.os.SystemClock
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 object CommandEngine {
 
@@ -211,10 +220,23 @@ object CommandEngine {
     }
 
     fun tryLocalCommand(context: Context, rawText: String): Result {
+        return tryLocalCommandInternal(context, rawText, depth = 0)
+    }
+
+    private fun tryLocalCommandInternal(context: Context, rawText: String, depth: Int): Result {
         return try {
             val trimmed = rawText.trim()
             if (trimmed.isEmpty()) return Result(false, "")
             val text = normalizeCommand(trimmed)
+
+            // 0. My phrases (teach / list / delete / execute)
+            handlePhrases(context, trimmed, text, depth)?.let { return it }
+
+            // 0b. Skills teaching / listing
+            handleSkills(context, trimmed, text)?.let { return it }
+
+            // 0c. Local email draft (never sends)
+            handleEmailDraft(trimmed, text)?.let { return it }
 
             // 12. Screen read
             if (containsAny(
@@ -273,12 +295,13 @@ object CommandEngine {
                 return handleAlarm(context, text)
             }
 
-            // 10. Wi-Fi / Bluetooth settings
-            if (containsAny(text, "wifi", "wi-fi", "wai fi", "وائی فائی")) {
-                return openSettingsIntent(context, Settings.ACTION_WIFI_SETTINGS, "Wi-Fi settings khol di hain.")
-            }
-            if (containsAny(text, "bluetooth", "blue tooth", "بلوٹوتھ")) {
-                return openSettingsIntent(context, Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings khol di hain.")
+            // 10. Settings destinations (wifi / bluetooth / sound / display / battery / storage / apps)
+            handleSettingsDestinations(context, text)?.let { return it }
+
+            // 10b. Maps search & Calendar open
+            handleMapSearch(context, trimmed, text)?.let { return it }
+            if (containsAny(text, "calendar kholo", "open calendar", "calendar dikhao", "calendar date", "کیلنڈر")) {
+                return handleOpenCalendar(context)
             }
 
             // 9. Photo / Camera capture (unless explicitly opening camera app)
@@ -301,10 +324,24 @@ object CommandEngine {
                 return handleCall(context, trimmed, text)
             }
 
-            // 13. Battery / time / date — baghair network foran jawab
+            // 13. Battery / charging / device info / world clock / time / date — baghair network foran jawab
+            if (containsAny(text, "charging", "charge ho raha", "charger", "چارجنگ")) {
+                return handleChargingState(context)
+            }
+            if (containsAny(text, "storage", "memory kitni", "space kitni", "jagah kitni", "اسٹوریج")) {
+                return handleStorageFree()
+            }
+            if (containsAny(text, "uptime", "kab se on", "kitni der se chal", "phone uptime")) {
+                return handleUptime()
+            }
+            if (containsAny(text, "android version", "os version", "konsa android", "kaunsa android", "اینڈرائیڈ ورژن")) {
+                return Result(true, "Is phone par Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) chal raha hai.")
+            }
+            handleWorldClock(text)?.let { return it }
+
             if (containsAny(text, "battery")) {
-                val bm = context.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
-                val pct = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+                val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
                 return Result(true, if (pct in 0..100) "Battery $pct percent hai." else "Battery maloom nahi ho saki.")
             }
             if (containsAny(text, "time kya", "kitna time", "kitne baje", "what time", "waqt kya", "time batao")) {
@@ -316,9 +353,15 @@ object CommandEngine {
                 return Result(true, "Abhi $h baj kar $min minute hain, $ampm ka waqt hai.")
             }
             if (containsAny(text, "date kya", "aaj ki date", "tareekh", "what date", "date batao", "aaj konsa din", "konsa din hai")) {
-                val fmt = java.text.SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH)
-                return Result(true, "Aaj ${fmt.format(java.util.Date())} hai.")
+                val fmt = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH)
+                return Result(true, "Aaj ${fmt.format(Date())} hai.")
             }
+
+            // 13b. Unit conversion (km<->miles, kg<->pounds, C<->F, L<->gallons)
+            handleUnitConversion(text)?.let { return it }
+
+            // 13c. Safe calculator (no eval)
+            handleCalculator(text)?.let { return it }
             // 14. Music play/pause/next
             if (containsAny(text, "gana chalao", "music chalao", "play music", "gana bajao", "music play")) {
                 return handleMusicKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, "Music chala diya hai.")
@@ -939,6 +982,380 @@ object CommandEngine {
         } catch (_: Throwable) {
             Result(true, "Music control nahi ho saka.")
         }
+    }
+
+    private fun handlePhrases(context: Context, raw: String, lower: String, depth: Int): Result? {
+        if (lower.startsWith("phrase sikhao:") || lower.startsWith("phrase sikhao ") ||
+            lower.startsWith("teach phrase:") || lower.startsWith("teach phrase ")
+        ) {
+            val body = raw.substringAfter(":", raw.substringAfter("sikhao ", raw.substringAfter("phrase ", ""))).trim()
+            val sep = when {
+                body.contains("=") -> "="
+                body.contains("->") -> "->"
+                else -> return Result(true, "Aise sikhayein: phrase sikhao: chai = youtube kholo")
+            }
+            val phrase = body.substringBefore(sep).trim()
+            val command = body.substringAfter(sep).trim()
+            if (phrase.isEmpty() || command.isEmpty()) {
+                return Result(true, "Phrase aur command dono likhein: phrase sikhao: chai = youtube kholo")
+            }
+            AppPrefs.savePhrase(context, phrase, command)
+            return Result(true, "Theek hai, seekh liya: \"$phrase\" -> \"$command\".")
+        }
+
+        if (containsAny(lower, "mere phrases", "my phrases", "saved phrases", "phrases dikhao")) {
+            val map = AppPrefs.phrases(context)
+            return if (map.isEmpty()) {
+                Result(true, "Abhi koi custom phrase nahi. Sikhane ke liye kahen: phrase sikhao: chai = youtube kholo")
+            } else {
+                val lines = map.entries.joinToString("\n") { "• ${it.key} = ${it.value}" }
+                Result(true, "Aap ke phrases:\n$lines")
+            }
+        }
+
+        if (lower.startsWith("phrase hatao:") || lower.startsWith("phrase delete:") || lower.startsWith("delete phrase:")) {
+            val target = raw.substringAfter(":").trim()
+            if (target.isEmpty()) return Result(true, "Kon sa phrase hatana hai? Misal: phrase hatao: chai")
+            val ok = AppPrefs.deletePhrase(context, target)
+            return Result(true, if (ok) "Phrase \"$target\" hata diya gaya." else "Phrase \"$target\" nahi mila.")
+        }
+
+        // Execute saved phrase if exact match (prevent loops via depth < 2).
+        if (depth < 2) {
+            val mapped = AppPrefs.phrases(context)[lower]
+            if (!mapped.isNullOrBlank()) {
+                val sub = tryLocalCommandInternal(context, mapped, depth + 1)
+                return if (sub.handled) sub else Result(true, "Mapped command chala diya: $mapped")
+            }
+        }
+        return null
+    }
+
+    private fun handleSkills(context: Context, raw: String, lower: String): Result? {
+        if (lower.startsWith("skill sikhao:") || lower.startsWith("skill sikhao ") ||
+            lower.startsWith("teach skill:") || lower.startsWith("teach skill ")
+        ) {
+            val body = raw.substringAfter(":", raw.substringAfter("sikhao ", raw.substringAfter("skill ", ""))).trim()
+            val sep = when {
+                body.contains("—") -> "—"
+                body.contains("–") -> "–"
+                body.contains(" - ") -> " - "
+                body.contains(":") -> ":"
+                else -> return Result(true, "Aise sikhayein: skill sikhao: Title — hidayat")
+            }
+            val title = body.substringBefore(sep).trim()
+            val inst = body.substringAfter(sep).trim()
+            if (title.isEmpty() || inst.isEmpty()) {
+                return Result(true, "Skill title aur hidayat dono likhein: skill sikhao: Title — hidayat")
+            }
+            AppPrefs.addSkill(context, title, inst)
+            return Result(true, "Skill save kar li: \"$title\".")
+        }
+        if (containsAny(lower, "meri skills", "my skills", "saved skills", "skills dikhao")) {
+            val list = AppPrefs.skills(context)
+            return if (list.isEmpty()) {
+                Result(true, "Abhi koi skill saved nahi. Sikhane ke liye kahen: skill sikhao: Title — hidayat")
+            } else {
+                val text = list.joinToString("\n") { "• ${it.first}: ${it.second}" }
+                Result(true, "Saved skills:\n$text")
+            }
+        }
+        return null
+    }
+
+    private fun handleEmailDraft(raw: String, lower: String): Result? {
+        if (!containsAny(lower, "email draft", "draft email", "mail draft", "ای میل ڈرافٹ")) return null
+        val topic = raw
+            .replace(Regex("""(?i)(?:email draft banao|draft email banao|email draft|draft email|mail draft|banao|for|about|ke liye|par)"""), " ")
+            .trim()
+            .replace(Regex("\\s+"), " ")
+            .ifBlank { "General Update" }
+        val cleanSubject = topic.replaceFirstChar { it.uppercase(Locale.ROOT) }
+        val draft = "Subject: $cleanSubject\n\n" +
+            "Assalam o alaikum,\n\n" +
+            "Main yeh email \"$topic\" ke hawale se likh raha hoon. Barah-e-karam apna jawab ya feedback share kar dein.\n\n" +
+            "Shukriya,\nAdeel\n\n(Note: yeh sirf local draft hai, send nahi ki gayi.)"
+        return Result(true, draft)
+    }
+
+    private fun handleSettingsDestinations(context: Context, text: String): Result? {
+        return when {
+            containsAny(text, "wifi", "wi-fi", "wai fi", "وائی فائی") ->
+                openSettingsIntent(context, Settings.ACTION_WIFI_SETTINGS, "Wi-Fi settings khol di hain.")
+            containsAny(text, "bluetooth", "blue tooth", "بلوٹوتھ") ->
+                openSettingsIntent(context, Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings khol di hain.")
+            containsAny(text, "sound setting", "sound settings", "audio settings", "ringtone settings") ->
+                openSettingsIntent(context, Settings.ACTION_SOUND_SETTINGS, "Sound settings khol di hain.")
+            containsAny(text, "display setting", "display settings", "screen settings") ->
+                openSettingsIntent(context, Settings.ACTION_DISPLAY_SETTINGS, "Display settings khol di hain.")
+            containsAny(text, "battery setting", "battery settings", "power settings") ->
+                openSettingsIntent(context, Intent.ACTION_POWER_USAGE_SUMMARY, "Battery settings khol di hain.")
+            containsAny(text, "storage setting", "storage settings") ->
+                openSettingsIntent(context, Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "Storage settings khol di hain.")
+            containsAny(text, "apps setting", "apps settings", "app settings", "manage apps") ->
+                openSettingsIntent(context, Settings.ACTION_APPLICATION_SETTINGS, "Apps settings khol di hain.")
+            else -> null
+        }
+    }
+
+    private fun handleMapSearch(context: Context, raw: String, lower: String): Result? {
+        val m = Regex("""(?:maps?\s+par|search\s+on\s+maps?|maps?\s+search)\s+(.+?)(?:\s+search\s+karo|\s+dhoondo|\s+karo)?$""", RegexOption.IGNORE_CASE).find(raw)
+            ?: return null
+        if (!lower.contains("map")) return null
+        val query = m.groupValues[1].trim()
+        if (query.isEmpty()) return null
+        return try {
+            val encoded = Uri.encode(query)
+            val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(geoIntent)
+            Result(true, "Maps par \"$query\" search kar raha hoon.")
+        } catch (_: Throwable) {
+            try {
+                val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=${Uri.encode(query)}")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(web)
+                Result(true, "Browser Maps par \"$query\" khol diya hai.")
+            } catch (_: Throwable) {
+                Result(true, "Maps nahi khul saka.")
+            }
+        }
+    }
+
+    private fun handleOpenCalendar(context: Context): Result {
+        return try {
+            val nowMs = System.currentTimeMillis()
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                data = CalendarContract.CONTENT_URI.buildUpon()
+                    .appendPath("time")
+                    .appendPath(nowMs.toString())
+                    .build()
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            Result(true, "Calendar aaj ki date ke sath khol diya hai.")
+        } catch (_: Throwable) {
+            Result(true, "Calendar app nahi khul saki.")
+        }
+    }
+
+    private fun handleChargingState(context: Context): Result {
+        return try {
+            val statusIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val status = statusIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val plugged = statusIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+            val level = statusIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = statusIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val pct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
+            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            val src = when (plugged) {
+                BatteryManager.BATTERY_PLUGGED_AC -> "charger"
+                BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless charger"
+                else -> ""
+            }
+            val pctText = if (pct in 0..100) " ($pct%)" else ""
+            if (isCharging) {
+                val via = if (src.isNotEmpty()) " $src se" else ""
+                Result(true, "Phone charge ho raha hai$via$pctText.")
+            } else {
+                Result(true, "Phone abhi charging par nahi hai$pctText.")
+            }
+        } catch (_: Throwable) {
+            Result(true, "Charging state maloom nahi ho saki.")
+        }
+    }
+
+    private fun handleStorageFree(): Result {
+        return try {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val freeBytes = stat.availableBytes
+            val totalBytes = stat.totalBytes
+            val gb = 1024.0 * 1024.0 * 1024.0
+            val freeGb = String.format(Locale.US, "%.1f", freeBytes / gb)
+            val totalGb = String.format(Locale.US, "%.1f", totalBytes / gb)
+            Result(true, "Storage $freeGb GB free hai (kul $totalGb GB).")
+        } catch (_: Throwable) {
+            Result(true, "Storage info nahi mil saki.")
+        }
+    }
+
+    private fun handleUptime(): Result {
+        return try {
+            val ms = SystemClock.elapsedRealtime()
+            val totalMin = ms / 60_000L
+            val days = totalMin / (60L * 24L)
+            val hours = (totalMin % (60L * 24L)) / 60L
+            val mins = totalMin % 60L
+            val parts = mutableListOf<String>()
+            if (days > 0) parts.add("$days din")
+            if (hours > 0) parts.add("$hours ghante")
+            parts.add("$mins minute")
+            Result(true, "Phone pichhle ${parts.joinToString(" ")} se on hai.")
+        } catch (_: Throwable) {
+            Result(true, "Uptime maloom nahi ho saka.")
+        }
+    }
+
+    private fun handleWorldClock(text: String): Result? {
+        if (!containsAny(text, "time", "waqt", "baje", "clock", "وقت")) return null
+        val zones = listOf(
+            "tokyo" to ("Tokyo" to "Asia/Tokyo"),
+            "london" to ("London" to "Europe/London"),
+            "new york" to ("New York" to "America/New_York"),
+            "dubai" to ("Dubai" to "Asia/Dubai"),
+            "riyadh" to ("Riyadh" to "Asia/Riyadh"),
+            "delhi" to ("Delhi" to "Asia/Kolkata"),
+            "mumbai" to ("Mumbai" to "Asia/Kolkata"),
+            "karachi" to ("Karachi" to "Asia/Karachi"),
+            "lahore" to ("Lahore" to "Asia/Karachi"),
+            "islamabad" to ("Islamabad" to "Asia/Karachi"),
+            "sydney" to ("Sydney" to "Australia/Sydney"),
+            "paris" to ("Paris" to "Europe/Paris"),
+            "toronto" to ("Toronto" to "America/Toronto"),
+            "singapore" to ("Singapore" to "Asia/Singapore"),
+            "istanbul" to ("Istanbul" to "Europe/Istanbul"),
+            "utc" to ("UTC" to "UTC"),
+            "gmt" to ("GMT" to "UTC")
+        )
+        val hit = zones.firstOrNull { text.contains(it.first) } ?: return null
+        val (city, tzId) = hit.second
+        val fmt = SimpleDateFormat("hh:mm a, EEE", Locale.ENGLISH).apply {
+            timeZone = TimeZone.getTimeZone(tzId)
+        }
+        return Result(true, "$city me abhi ${fmt.format(Date())} hai.")
+    }
+
+    private fun handleUnitConversion(text: String): Result? {
+        val regex = Regex(
+            """(-?\d+(?:\.\d+)?)\s*(km|kilometers?|miles?|mi|kg|kilograms?|pounds?|lbs?|celsius|°c|fahrenheit|°f|liters?|litres?|gallons?|gal|c|f|l)\s+(?:to|in|me|into|ko)\s+(km|kilometers?|miles?|mi|kg|kilograms?|pounds?|lbs?|celsius|°c|fahrenheit|°f|liters?|litres?|gallons?|gal|c|f|l)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val m = regex.find(text) ?: return null
+        val value = m.groupValues[1].toDoubleOrNull() ?: return null
+        val from = m.groupValues[2].lowercase(Locale.ROOT)
+        val to = m.groupValues[3].lowercase(Locale.ROOT)
+
+        fun norm(u: String): String = when {
+            u in setOf("km", "kilometer", "kilometers") -> "km"
+            u in setOf("mi", "mile", "miles") -> "miles"
+            u in setOf("kg", "kilogram", "kilograms") -> "kg"
+            u in setOf("lb", "lbs", "pound", "pounds") -> "pounds"
+            u in setOf("c", "°c", "celsius") -> "celsius"
+            u in setOf("f", "°f", "fahrenheit") -> "fahrenheit"
+            u in setOf("l", "liter", "liters", "litre", "litres") -> "liters"
+            u in setOf("gal", "gallon", "gallons") -> "gallons"
+            else -> u
+        }
+
+        val nf = norm(from)
+        val nt = norm(to)
+        val converted: Double = when (nf to nt) {
+            "km" to "miles" -> value * 0.621371
+            "miles" to "km" -> value / 0.621371
+            "kg" to "pounds" -> value * 2.20462
+            "pounds" to "kg" -> value / 2.20462
+            "celsius" to "fahrenheit" -> value * 9.0 / 5.0 + 32.0
+            "fahrenheit" to "celsius" -> (value - 32.0) * 5.0 / 9.0
+            "liters" to "gallons" -> value * 0.264172
+            "gallons" to "liters" -> value / 0.264172
+            else -> return null
+        }
+        val outVal = String.format(Locale.US, "%.2f", converted).trimEnd('0').trimEnd('.')
+        val inVal = String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+        return Result(true, "$inVal $nf = $outVal $nt.")
+    }
+
+    private fun handleCalculator(text: String): Result? {
+        val cleaned = text
+            .replace(Regex("""^(?:calculate|calc|hisab|kitna hota hai|what is|solve)\s*"""), "")
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace(Regex("""(\d)\s*[xX]\s*(\d)"""), "$1*$2")
+            .replace("?", "")
+            .replace("=", "")
+            .trim()
+        if (cleaned.isEmpty()) return null
+        // Must look like an arithmetic expression with at least one operator and only safe chars.
+        if (!cleaned.matches(Regex("""^[0-9+\-*/().\s]+$"""))) return null
+        if (!cleaned.any { it in "+-*/" }) return null
+        if (cleaned.none { it.isDigit() }) return null
+        // Avoid treating lone phone numbers with dashes (e.g. 0300-1234567) as subtraction unless short/explicit.
+        if (Regex("""^\d{3,}-\d{6,}$""").matches(cleaned.replace(" ", ""))) return null
+
+        val value = evalArithmetic(cleaned) ?: return null
+        if (value.isNaN() || value.isInfinite()) return Result(true, "Zero se divide nahi ho sakta.")
+        val formatted = if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e12) {
+            value.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
+        }
+        return Result(true, "Jawab: $formatted")
+    }
+
+    /** Safe recursive-descent arithmetic parser (no eval). */
+    private fun evalArithmetic(expr: String): Double? {
+        val s = expr.replace(" ", "")
+        var pos = 0
+
+        fun parseExpr(): Double? {
+            var left = parseTerm() ?: return null
+            while (pos < s.length) {
+                val op = s[pos]
+                if (op != '+' && op != '-') break
+                pos++
+                val right = parseTerm() ?: return null
+                left = if (op == '+') left + right else left - right
+            }
+            return left
+        }
+
+        fun parseTerm(): Double? {
+            var left = parseFactor() ?: return null
+            while (pos < s.length) {
+                val op = s[pos]
+                if (op != '*' && op != '/') break
+                pos++
+                val right = parseFactor() ?: return null
+                if (op == '/') {
+                    if (right == 0.0) return Double.NaN
+                    left /= right
+                } else {
+                    left *= right
+                }
+            }
+            return left
+        }
+
+        fun parseFactor(): Double? {
+            if (pos >= s.length) return null
+            if (s[pos] == '+') { pos++; return parseFactor() }
+            if (s[pos] == '-') {
+                pos++
+                val v = parseFactor() ?: return null
+                return -v
+            }
+            if (s[pos] == '(') {
+                pos++
+                val v = parseExpr() ?: return null
+                if (pos >= s.length || s[pos] != ')') return null
+                pos++
+                return v
+            }
+            val start = pos
+            var hasDot = false
+            while (pos < s.length && (s[pos].isDigit() || (s[pos] == '.' && !hasDot))) {
+                if (s[pos] == '.') hasDot = true
+                pos++
+            }
+            if (pos == start) return null
+            return s.substring(start, pos).toDoubleOrNull()
+        }
+
+        val result = parseExpr() ?: return null
+        return if (pos == s.length) result else null
     }
 
     private fun containsAny(text: String, vararg keywords: String): Boolean {

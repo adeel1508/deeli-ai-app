@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +57,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -183,6 +185,7 @@ class MainActivity : ComponentActivity() {
     private var activeRecognizer: SpeechRecognizer? = null
     private val startListeningTrigger = mutableStateOf(false)
     private val resumeRefreshTrigger = mutableIntStateOf(0)
+    private val appearanceMode = mutableStateOf("Dark")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,9 +196,10 @@ class MainActivity : ComponentActivity() {
             voiceEngine = null
         }
 
+        appearanceMode.value = AppPrefs.str(this, "appearance", "Dark")
         handleStartListeningIntent(intent)
 
-        val colorScheme = darkColorScheme(
+        val darkScheme = darkColorScheme(
             primary = CyanGlow,
             secondary = VioletGlow,
             background = NavyBg,
@@ -205,9 +209,24 @@ class MainActivity : ComponentActivity() {
             onBackground = Color.White,
             onSurface = Color.White
         )
+        val lightScheme = lightColorScheme(
+            primary = Color(0xFF0E7490),
+            secondary = VioletGlow,
+            background = Color(0xFFF1F5F9),
+            surface = Color.White,
+            onPrimary = Color.White,
+            onSecondary = Color.White,
+            onBackground = Color(0xFF0F172A),
+            onSurface = Color(0xFF0F172A)
+        )
 
         setContent {
-            MaterialTheme(colorScheme = colorScheme) {
+            val useDark = when (appearanceMode.value) {
+                "Light" -> false
+                "System" -> isSystemInDarkTheme()
+                else -> true
+            }
+            MaterialTheme(colorScheme = if (useDark) darkScheme else lightScheme) {
                 DeeliMainScreen(
                     voiceEngine = voiceEngine,
                     startListeningTrigger = startListeningTrigger.value,
@@ -215,7 +234,8 @@ class MainActivity : ComponentActivity() {
                     resumeRefreshTrigger = resumeRefreshTrigger.intValue,
                     onRegisterRecognizer = { sr -> activeRecognizer = sr },
                     getActiveRecognizer = { activeRecognizer },
-                    onDestroyRecognizer = { destroyActiveRecognizer() }
+                    onDestroyRecognizer = { destroyActiveRecognizer() },
+                    onAppearanceChanged = { mode -> appearanceMode.value = mode }
                 )
             }
         }
@@ -276,7 +296,8 @@ private fun DeeliMainScreen(
     resumeRefreshTrigger: Int,
     onRegisterRecognizer: (SpeechRecognizer) -> Unit,
     getActiveRecognizer: () -> SpeechRecognizer?,
-    onDestroyRecognizer: () -> Unit
+    onDestroyRecognizer: () -> Unit,
+    onAppearanceChanged: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -340,9 +361,13 @@ private fun DeeliMainScreen(
         voiceName = AccountStore.getAccountValue(context, email, "voice")
             ?.takeIf { it in listOf("Charon", "Puck", "Fenrir") } ?: "Charon"
         try { voiceEngine?.setVoice(voiceName) } catch (_: Throwable) {}
-        savedHistory = (AccountStore.getAccountValue(context, email, "history") ?: "")
-            .lines().filter { it.contains("\t") }
-            .map { val i = it.indexOf('\t'); it.substring(0, i) to it.substring(i + 1) }
+        savedHistory = if (AppPrefs.bool(context, "temporary_chat", false)) {
+            emptyList()
+        } else {
+            (AccountStore.getAccountValue(context, email, "history") ?: "")
+                .lines().filter { it.contains("\t") }
+                .map { val i = it.indexOf('\t'); it.substring(0, i) to it.substring(i + 1) }
+        }
         reminders = (AccountStore.getAccountValue(context, email, "reminders") ?: "")
             .lines().filter { it.isNotBlank() }
         serverMode = (AccountStore.getAccountValue(context, email, "mode") ?: "server") == "server"
@@ -351,6 +376,7 @@ private fun DeeliMainScreen(
     }
 
     fun persistHistory() {
+        if (AppPrefs.bool(context, "temporary_chat", false)) return
         val tail = messages.takeLast(40).joinToString("\n") {
             (if (it.fromUser) "user" else "model") + "\t" + it.text.replace("\n", " ")
         }
@@ -401,6 +427,8 @@ private fun DeeliMainScreen(
     var retryCount by remember { mutableIntStateOf(0) }
     var retryJob by remember { mutableStateOf<Job?>(null) }
     var replyJob by remember { mutableStateOf<Job?>(null) }
+    var agentActive by remember { mutableStateOf(false) }
+    var agentPaused by remember { mutableStateOf(false) }
     var lastPartial by remember { mutableStateOf("") }
     var partialStableJob by remember { mutableStateOf<Job?>(null) }
     var pendingMicStart by remember { mutableStateOf(false) }
@@ -531,6 +559,9 @@ private fun DeeliMainScreen(
             continuousMode = false
             retryCount = 0
             stopListeningInternal()
+            AgentControl.requestStop()
+            agentActive = false
+            agentPaused = false
             replyJob?.cancel()
             replyJob = null
             loading = false
@@ -561,6 +592,11 @@ private fun DeeliMainScreen(
             if (messages.isNotEmpty()) messages.dropLast(1) else emptyList()
         )
 
+        // Sending a new message cancels previous work and requests agent stop.
+        if (AgentControl.running || agentActive) {
+            AgentControl.requestStop()
+        }
+        agentPaused = false
         replyJob?.cancel()
         replyJob = scope.launch {
             loading = true
@@ -596,37 +632,66 @@ private fun DeeliMainScreen(
                 replyText = when {
                     localResult.needsAgent -> {
                         statusText = "Agent is working..."
+                        agentActive = true
+                        agentPaused = false
                         if (localResult.reply.isNotBlank()) {
                             messages.add(ChatMessage(fromUser = false, text = localResult.reply))
                         }
                         val goal = localResult.agentGoal.ifBlank { text }
-                        withTimeoutOrNull(90_000L) {
-                            AgentLoop.run(
-                            context = context,
-                            apiKey = apiKey,
-                            goal = goal,
-                            onStatus = { status ->
-                                scope.launch(Dispatchers.Main) {
-                                    statusText = status
-                                }
-                            },
-                            confirm = { confirmMsg ->
-                                val deferred = CompletableDeferred<Boolean>()
-                                withContext(Dispatchers.Main) {
-                                    pendingConfirm = confirmMsg to deferred
-                                }
-                                try {
-                                    deferred.await()
-                                } finally {
-                                    withContext(NonCancellable + Dispatchers.Main) {
-                                        if (pendingConfirm?.second === deferred) {
-                                            pendingConfirm = null
-                                        }
-                                    }
-                                }
+                        val agentAiCall: suspend (String, String) -> String = { sysPrompt, userPrompt ->
+                            val serverRaw = if (serverMode && serverToken.isNotBlank()) {
+                                ServerClient.chat(
+                                    serverToken,
+                                    emptyList(),
+                                    "$sysPrompt\n\n$userPrompt",
+                                    account?.name ?: "Adeel"
+                                )
+                            } else {
+                                ""
                             }
-                            )
-                        } ?: "That took too long, so I stopped. Please try again."
+                            if (serverRaw.isNotBlank() && !serverRaw.startsWith("Server:")) {
+                                serverRaw
+                            } else {
+                                KeyPool.rawCompleteWithFallback(
+                                    context, accountEmail, provider, model, sysPrompt, userPrompt
+                                ).ifBlank { serverRaw }
+                            }
+                        }
+                        try {
+                            withTimeoutOrNull(120_000L) {
+                                AgentLoop.run(
+                                    context = context,
+                                    apiKey = apiKey,
+                                    goal = goal,
+                                    onStatus = { status ->
+                                        scope.launch(Dispatchers.Main) {
+                                            val latest = AgentControl.latestLine()
+                                            statusText = if (latest.isNotBlank() && status.isBlank()) latest else status
+                                            agentPaused = AgentControl.paused
+                                        }
+                                    },
+                                    confirm = { confirmMsg ->
+                                        val deferred = CompletableDeferred<Boolean>()
+                                        withContext(Dispatchers.Main) {
+                                            pendingConfirm = confirmMsg to deferred
+                                        }
+                                        try {
+                                            deferred.await()
+                                        } finally {
+                                            withContext(NonCancellable + Dispatchers.Main) {
+                                                if (pendingConfirm?.second === deferred) {
+                                                    pendingConfirm = null
+                                                }
+                                            }
+                                        }
+                                    },
+                                    aiCall = agentAiCall
+                                )
+                            } ?: "That took too long, so I stopped. Please try again."
+                        } finally {
+                            agentActive = false
+                            agentPaused = false
+                        }
                     }
 
                     localResult.handled -> localResult.reply
@@ -637,6 +702,11 @@ private fun DeeliMainScreen(
                     else -> withTimeoutOrNull(60_000L) {
                         run {
                             val mem = AppPrefs.memories(context).takeLast(10).joinToString("; ")
+                            val lowerGoal = text.lowercase(Locale.ROOT)
+                            val matchedSkills = AppPrefs.skills(context).filter { (title, _) ->
+                                val tWords = title.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }
+                                tWords.any { lowerGoal.contains(it) } || lowerGoal.contains(title.lowercase(Locale.ROOT))
+                            }.take(4).joinToString("; ") { "${it.first}: ${it.second}" }
                             val mood = AppPrefs.str(context, "mood", "Assistant")
                             val lang = AppPrefs.str(context, "language", "Roman Urdu")
                             val custom = AppPrefs.str(context, "custom_instructions", "")
@@ -644,6 +714,7 @@ private fun DeeliMainScreen(
                             val aiText = "[Assistant naam: $assistantName. Mood: $mood. Jawab ki zuban: $lang." +
                                 (if (custom.isNotBlank()) " User ki khaas hidayat: $custom." else "") +
                                 (if (mem.isNotBlank()) " User ki yaadein: $mem." else "") +
+                                (if (matchedSkills.isNotBlank()) " Relevant skills: $matchedSkills." else "") +
                                 (if (fast) " Jawab aik jumle me do." else "") + "] " + text
                             val serverReply = if (serverMode && serverToken.isNotBlank())
                                 ServerClient.chat(serverToken, historySnapshot, aiText, account?.name ?: "Adeel")
@@ -1390,6 +1461,65 @@ private fun DeeliMainScreen(
                     .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (loading || agentActive || AgentControl.running) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                AgentControl.requestStop()
+                                replyJob?.cancel()
+                                replyJob = null
+                                agentActive = false
+                                agentPaused = false
+                                loading = false
+                                statusText = "Stopped"
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF9F1239),
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).height(36.dp)
+                        ) {
+                            Text("Stop", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (agentActive || AgentControl.running) {
+                            Button(
+                                onClick = {
+                                    if (AgentControl.paused) {
+                                        AgentControl.resume()
+                                        agentPaused = false
+                                        statusText = "Dobara jaari..."
+                                    } else {
+                                        AgentControl.pause()
+                                        agentPaused = true
+                                        statusText = "Agent paused hai."
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = VioletGlow,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f).height(36.dp)
+                            ) {
+                                Text(
+                                    if (agentPaused || AgentControl.paused) "Resume" else "Pause",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1548,8 +1678,11 @@ private fun DeeliMainScreen(
             onTest = { prov, pk, mdl, onStatus ->
                 testResult = "Testing " + pk.label + " (" + pk.masked + ")..."
                 scope.launch {
-                    val result = withTimeoutOrNull(20_000L) { AiProviders.testKey(prov, pk.key, mdl) }
-                        ?: "Test timed out. Check internet and try again."
+                    val customUrl = AppPrefs.str(context, "custom_base_url", AiProviders.DEFAULT_CUSTOM_BASE_URL)
+                    val customMdl = AppPrefs.str(context, "custom_model", AiProviders.DEFAULT_CUSTOM_MODEL)
+                    val result = withTimeoutOrNull(20_000L) {
+                        AiProviders.testKey(prov, pk.key, mdl, customBaseUrl = customUrl, customModel = customMdl)
+                    } ?: "Test timed out. Check internet and try again."
                     testResult = pk.label + " (" + pk.masked + "): " + result
                     onStatus(when {
                         result.startsWith("OK") -> "Working"
@@ -1816,6 +1949,7 @@ private fun DeeliMainScreen(
             onDismiss = {
                 showSettingsHub = false
                 assistantName = AppPrefs.str(context, "assistant_name", "Deeli")
+                onAppearanceChanged(AppPrefs.str(context, "appearance", "Dark"))
                 if (AppPrefs.bool(context, "fast_voice", false)) continuousMode = true
             },
             onProvider = { showSettingsHub = false; testResult = ""; showSettings = true },
@@ -1828,7 +1962,13 @@ private fun DeeliMainScreen(
             onMemories = { showSettingsHub = false; showMemories = true },
             onCommands = { showSettingsHub = false; showCommands = true },
             onBubble = { handleBubbleToggle() },
-            bubbleOn = bubbleOn
+            bubbleOn = bubbleOn,
+            onClearHistory = {
+                AccountStore.saveAccountValue(context, accountEmail, "history", "")
+                savedHistory = emptyList()
+                messages.clear()
+                statusText = "History saaf ho gayi."
+            }
         )
     }
     if (showOnboarding) {

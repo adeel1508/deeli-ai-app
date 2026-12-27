@@ -3,6 +3,15 @@
 Adeel ki personal AI app. Naam **Deeli AI**, awaz **mardana**, jawab **Roman Urdu** me.
 Dimagh muft wala: Gemini Helium (busy ho to baad ke version me Groq/OpenRouter fallback).
 
+## v0.9.0 me kya hai
+
+- **Agent Control & Receipts**: Start/Stop/Pause/Resume, step journal, verification diff (unchanged screen par `"uncertain"` warning), preview/confirm har step option, excluded apps list, prompt-injection guard, agent mode opt-in toggle, aur final Roman Urdu receipt summary
+- **Richer Accessibility & New Actions**: Bounds, flags, short class, hints, deduplication, unique-target safety rule, `point`, `long_press`, `swipe_left`, `swipe_right`, `press_enter`, `open_settings`, `read_screen`
+- **Overlay Control Panel & Highlight**: Bubble edge-snap + saved position, tap par control panel (Mic, Stop, Pause/Resume, Open app, status polling), aur target highlight ring (`showHighlight`)
+- **AI Providers**: OpenAI (`gpt-4o-mini`, `gpt-4.1-mini`), Anthropic (`claude-haiku-4-5`), DeepSeek (`deepseek-chat`), aur Custom OpenAI-compatible server (Ollama/LM Studio) — multi-key fallback aur server mode agent routing ke sath
+- **Local Phone Tools (no network)**: Safe calculator, unit conversion, world clock, device info (storage/uptime/Android/charging), maps search, calendar open, settings shortcuts, My Phrases (`phrase sikhao`), aur local email draft templates
+- **Skills, Learned Routes & Settings**: Voice skills (`skill sikhao`), local learned routes (max 30), temporary chat mode, Light/Dark/System appearance, aur screenshot sharing opt-in preference
+
 ## v0.2 me kya hai
 
 - Jawab Gemini TTS mardana insani awaz me (Charon; Settings me Puck/Fenrir bhi),

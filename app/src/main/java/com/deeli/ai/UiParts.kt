@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -1926,6 +1927,13 @@ fun ProviderSettingsDialog(
     var selServerMode by remember { mutableStateOf(serverMode) }
     var newLabel by remember { mutableStateOf("") }
     var newKey by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
+    var customBaseUrl by remember {
+        mutableStateOf(AppPrefs.str(ctx, "custom_base_url", AiProviders.DEFAULT_CUSTOM_BASE_URL))
+    }
+    var customModel by remember {
+        mutableStateOf(AppPrefs.str(ctx, "custom_model", AiProviders.DEFAULT_CUSTOM_MODEL))
+    }
     val currentKeys = pools[selProvider].orEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1953,8 +1961,28 @@ fun ProviderSettingsDialog(
                     selProvider = AiProvider.values().first { it.displayName == name }
                     selModel = selProvider.defaultModel
                 }
+                PROVIDER_NOTES[selProvider]?.let { note ->
+                    Text(
+                        note,
+                        color = IceCyan.copy(alpha = 0.85f),
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                }
 
-                Text("Model (free)", color = IceCyan, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                if (selProvider == AiProvider.CUSTOM) {
+                    SecretField("Custom Base URL (e.g. http://localhost:11434/v1)", customBaseUrl, {
+                        customBaseUrl = it
+                        AppPrefs.putStr(ctx, "custom_base_url", it)
+                    }, password = false)
+                    SecretField("Custom Model (e.g. llama3.2)", customModel, {
+                        customModel = it
+                        AppPrefs.putStr(ctx, "custom_model", it)
+                        selModel = it.ifBlank { AiProviders.DEFAULT_CUSTOM_MODEL }
+                    }, password = false)
+                }
+
+                Text("Model", color = IceCyan, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 ChipRow(selProvider.freeModels, selModel) { selModel = it }
                 Text(
                     "Free daily limits (approx, per project): Flash-Lite ~500/day, Helium/Flash ~20/day. Chat uses the light model; the agent uses Helium for hard tasks. Local commands use no key at all.",
@@ -2079,6 +2107,10 @@ fun ProviderSettingsDialog(
                     if (newKey.isNotBlank()) {
                         val label = newLabel.ifBlank { "Key " + (currentKeys.size + 1) }
                         finalPools = pools + (selProvider to currentKeys + ProviderKey(label, newKey.trim()))
+                    }
+                    if (selProvider == AiProvider.CUSTOM) {
+                        AppPrefs.putStr(ctx, "custom_base_url", customBaseUrl.trim().ifBlank { AiProviders.DEFAULT_CUSTOM_BASE_URL })
+                        AppPrefs.putStr(ctx, "custom_model", customModel.trim().ifBlank { AiProviders.DEFAULT_CUSTOM_MODEL })
                     }
                     onSave(selProvider, selModel, finalPools, selVoice, selServerMode)
                 },

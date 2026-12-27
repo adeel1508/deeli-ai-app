@@ -33,8 +33,38 @@ enum class AiProvider(val displayName: String, val defaultModel: String, val fre
             "deepseek/deepseek-chat-v3.1:free",
             "google/gemini-2.0-flash-exp:free"
         )
+    ),
+    OPENAI(
+        "OpenAI",
+        "gpt-4o-mini",
+        listOf("gpt-4o-mini", "gpt-4.1-mini")
+    ),
+    ANTHROPIC(
+        "Anthropic",
+        "claude-haiku-4-5",
+        listOf("claude-haiku-4-5")
+    ),
+    DEEPSEEK(
+        "DeepSeek",
+        "deepseek-chat",
+        listOf("deepseek-chat")
+    ),
+    CUSTOM(
+        "Custom",
+        "gpt-4o-mini",
+        listOf("gpt-4o-mini")
     )
 }
+
+val PROVIDER_NOTES: Map<AiProvider, String> = mapOf(
+    AiProvider.GEMINI to "Free tier available. Tez chat aur screen tasks ke liye behtareen (default).",
+    AiProvider.GROQ to "Free tier, bohat tez jawab. Chhoti chat aur simple screen steps ke liye acha.",
+    AiProvider.OPENROUTER to "Free models available (:free). Backup aur variety ke liye mufeed.",
+    AiProvider.OPENAI to "Paid API (gpt-4o-mini / gpt-4.1-mini). Screen tasks aur JSON actions me stable.",
+    AiProvider.ANTHROPIC to "Paid API (claude-haiku-4-5). Samajhdari aur screen reasoning me mazboot.",
+    AiProvider.DEEPSEEK to "Low-cost paid API (deepseek-chat). Code, reasoning aur screen JSON ke liye acha.",
+    AiProvider.CUSTOM to "OpenAI-compatible endpoint (Ollama/LM Studio/local). Base URL aur model Settings Hub ya neeche set karein."
+)
 
 object LanguageDetect {
     private val romanUrduWords = setOf(
@@ -94,27 +124,31 @@ object DeeliPersona {
 
 object AiProviders {
 
+    const val DEFAULT_CUSTOM_BASE_URL = "https://api.openai.com/v1"
+    const val DEFAULT_CUSTOM_MODEL = "gpt-4o-mini"
+
     suspend fun chat(
         provider: AiProvider,
         apiKey: String,
         model: String,
         history: List<Pair<String, String>>,
         userMessage: String,
-        userName: String
+        userName: String,
+        customBaseUrl: String = DEFAULT_CUSTOM_BASE_URL,
+        customModel: String = DEFAULT_CUSTOM_MODEL
     ): String {
         return try {
+            val systemPrompt = DeeliPersona.systemPrompt(userName, userMessage)
             when (provider) {
                 AiProvider.GEMINI -> {
-                    val systemInstruction = DeeliPersona.systemPrompt(userName, userMessage)
                     withContext(Dispatchers.IO) {
-                        GeminiClient.askWithModel(apiKey, model, history, userMessage, systemInstruction)
+                        GeminiClient.askWithModel(apiKey, model, history, userMessage, systemPrompt)
                     }
                 }
                 AiProvider.GROQ -> {
                     withContext(Dispatchers.IO) {
-                        val body = buildOpenAiBody(model, history, userMessage, userName)
-                        val url = URL("https://api.groq.com/openai/v1/chat/completions")
-                        val conn = url.openConnection() as HttpURLConnection
+                        val body = buildOpenAiBody(model, systemPrompt, history, userMessage, 220)
+                        val conn = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
                         configureConnection(conn, apiKey, null, null)
                         writeBody(conn, body)
                         readResponse(conn, "Groq")
@@ -122,9 +156,8 @@ object AiProviders {
                 }
                 AiProvider.OPENROUTER -> {
                     withContext(Dispatchers.IO) {
-                        val body = buildOpenAiBody(model, history, userMessage, userName)
-                        val url = URL("https://openrouter.ai/api/v1/chat/completions")
-                        val conn = url.openConnection() as HttpURLConnection
+                        val body = buildOpenAiBody(model, systemPrompt, history, userMessage, 220)
+                        val conn = URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
                         configureConnection(
                             conn,
                             apiKey,
@@ -138,6 +171,44 @@ object AiProviders {
                         readResponse(conn, "OpenRouter")
                     }
                 }
+                AiProvider.OPENAI -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildOpenAiBody(model, systemPrompt, history, userMessage, 220)
+                        val conn = URL("https://api.openai.com/v1/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        readResponse(conn, "OpenAI")
+                    }
+                }
+                AiProvider.DEEPSEEK -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildOpenAiBody(model, systemPrompt, history, userMessage, 220)
+                        val conn = URL("https://api.deepseek.com/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        readResponse(conn, "DeepSeek")
+                    }
+                }
+                AiProvider.CUSTOM -> {
+                    withContext(Dispatchers.IO) {
+                        val base = customBaseUrl.trim().ifBlank { DEFAULT_CUSTOM_BASE_URL }.trimEnd('/')
+                        val useModel = customModel.trim().ifBlank { model.ifBlank { DEFAULT_CUSTOM_MODEL } }
+                        val body = buildOpenAiBody(useModel, systemPrompt, history, userMessage, 220)
+                        val conn = URL("$base/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        readResponse(conn, "Custom")
+                    }
+                }
+                AiProvider.ANTHROPIC -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildAnthropicBody(model, systemPrompt, history, userMessage, 220)
+                        val conn = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
+                        configureAnthropicConnection(conn, apiKey)
+                        writeBody(conn, body)
+                        readAnthropicResponse(conn)
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -146,7 +217,101 @@ object AiProviders {
         }
     }
 
-    suspend fun testKey(provider: AiProvider, apiKey: String, model: String): String {
+    suspend fun rawComplete(
+        provider: AiProvider,
+        apiKey: String,
+        model: String,
+        systemPrompt: String,
+        userPrompt: String,
+        customBaseUrl: String = DEFAULT_CUSTOM_BASE_URL,
+        customModel: String = DEFAULT_CUSTOM_MODEL
+    ): String {
+        return try {
+            when (provider) {
+                AiProvider.GEMINI -> {
+                    withContext(Dispatchers.IO) {
+                        GeminiClient.askRaw(apiKey, systemPrompt, userPrompt)
+                    }
+                }
+                AiProvider.GROQ -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildOpenAiBody(model, systemPrompt, emptyList(), userPrompt, 800)
+                        val conn = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        readResponse(conn, "Groq")
+                    }
+                }
+                AiProvider.OPENROUTER -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildOpenAiBody(model, systemPrompt, emptyList(), userPrompt, 800)
+                        val conn = URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(
+                            conn,
+                            apiKey,
+                            mapOf(
+                                "HTTP-Referer" to "https://github.com/adeel1508/deeli-ai-app",
+                                "X-Title" to "Deeli AI"
+                            ),
+                            null
+                        )
+                        writeBody(conn, body)
+                        readResponse(conn, "OpenRouter")
+                    }
+                }
+                AiProvider.OPENAI -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildOpenAiBody(model, systemPrompt, emptyList(), userPrompt, 800)
+                        val conn = URL("https://api.openai.com/v1/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        readResponse(conn, "OpenAI")
+                    }
+                }
+                AiProvider.DEEPSEEK -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildOpenAiBody(model, systemPrompt, emptyList(), userPrompt, 800)
+                        val conn = URL("https://api.deepseek.com/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        readResponse(conn, "DeepSeek")
+                    }
+                }
+                AiProvider.CUSTOM -> {
+                    withContext(Dispatchers.IO) {
+                        val base = customBaseUrl.trim().ifBlank { DEFAULT_CUSTOM_BASE_URL }.trimEnd('/')
+                        val useModel = customModel.trim().ifBlank { model.ifBlank { DEFAULT_CUSTOM_MODEL } }
+                        val body = buildOpenAiBody(useModel, systemPrompt, emptyList(), userPrompt, 800)
+                        val conn = URL("$base/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        readResponse(conn, "Custom")
+                    }
+                }
+                AiProvider.ANTHROPIC -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildAnthropicBody(model, systemPrompt, emptyList(), userPrompt, 800)
+                        val conn = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
+                        configureAnthropicConnection(conn, apiKey)
+                        writeBody(conn, body)
+                        readAnthropicResponse(conn)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    suspend fun testKey(
+        provider: AiProvider,
+        apiKey: String,
+        model: String,
+        customBaseUrl: String = DEFAULT_CUSTOM_BASE_URL,
+        customModel: String = DEFAULT_CUSTOM_MODEL
+    ): String {
         return try {
             when (provider) {
                 AiProvider.GEMINI -> {
@@ -164,8 +329,7 @@ object AiProviders {
                 AiProvider.GROQ -> {
                     withContext(Dispatchers.IO) {
                         val body = buildTestBody(model)
-                        val url = URL("https://api.groq.com/openai/v1/chat/completions")
-                        val conn = url.openConnection() as HttpURLConnection
+                        val conn = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
                         configureConnection(conn, apiKey, null, null)
                         writeBody(conn, body)
                         val resp = readResponse(conn, "Groq")
@@ -175,8 +339,7 @@ object AiProviders {
                 AiProvider.OPENROUTER -> {
                     withContext(Dispatchers.IO) {
                         val body = buildTestBody(model)
-                        val url = URL("https://openrouter.ai/api/v1/chat/completions")
-                        val conn = url.openConnection() as HttpURLConnection
+                        val conn = URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
                         configureConnection(
                             conn,
                             apiKey,
@@ -191,6 +354,48 @@ object AiProviders {
                         "OK: $resp"
                     }
                 }
+                AiProvider.OPENAI -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildTestBody(model)
+                        val conn = URL("https://api.openai.com/v1/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        val resp = readResponse(conn, "OpenAI")
+                        "OK: $resp"
+                    }
+                }
+                AiProvider.DEEPSEEK -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildTestBody(model)
+                        val conn = URL("https://api.deepseek.com/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        val resp = readResponse(conn, "DeepSeek")
+                        "OK: $resp"
+                    }
+                }
+                AiProvider.CUSTOM -> {
+                    withContext(Dispatchers.IO) {
+                        val base = customBaseUrl.trim().ifBlank { DEFAULT_CUSTOM_BASE_URL }.trimEnd('/')
+                        val useModel = customModel.trim().ifBlank { model.ifBlank { DEFAULT_CUSTOM_MODEL } }
+                        val body = buildTestBody(useModel)
+                        val conn = URL("$base/chat/completions").openConnection() as HttpURLConnection
+                        configureConnection(conn, apiKey, null, null)
+                        writeBody(conn, body)
+                        val resp = readResponse(conn, "Custom")
+                        "OK: $resp"
+                    }
+                }
+                AiProvider.ANTHROPIC -> {
+                    withContext(Dispatchers.IO) {
+                        val body = buildAnthropicBody(model, "Reply with just OK.", emptyList(), "Say OK", 10)
+                        val conn = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
+                        configureAnthropicConnection(conn, apiKey)
+                        writeBody(conn, body)
+                        val resp = readAnthropicResponse(conn)
+                        "OK: $resp"
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -201,21 +406,24 @@ object AiProviders {
 
     private fun buildOpenAiBody(
         model: String,
+        systemPrompt: String,
         history: List<Pair<String, String>>,
         userMessage: String,
-        userName: String
+        maxTokens: Int
     ): String {
         val messages = JSONArray()
-        
-        val systemMsg = JSONObject()
-        systemMsg.put("role", "system")
-        systemMsg.put("content", DeeliPersona.systemPrompt(userName, userMessage))
-        messages.put(systemMsg)
 
-        val last8 = history.takeLast(6)
-        for ((role, content) in last8) {
+        if (systemPrompt.isNotBlank()) {
+            val systemMsg = JSONObject()
+            systemMsg.put("role", "system")
+            systemMsg.put("content", systemPrompt)
+            messages.put(systemMsg)
+        }
+
+        val last = history.takeLast(6)
+        for ((role, content) in last) {
             val msg = JSONObject()
-            msg.put("role", if (role=="model") "assistant" else role)
+            msg.put("role", if (role == "model") "assistant" else role)
             msg.put("content", content)
             messages.put(msg)
         }
@@ -229,7 +437,32 @@ object AiProviders {
             put("model", model)
             put("messages", messages)
             put("temperature", 0.7)
-            put("max_tokens", 220)
+            put("max_tokens", maxTokens)
+        }.toString()
+    }
+
+    private fun buildAnthropicBody(
+        model: String,
+        systemPrompt: String,
+        history: List<Pair<String, String>>,
+        userMessage: String,
+        maxTokens: Int
+    ): String {
+        val messages = JSONArray()
+        for ((rawRole, content) in history.takeLast(6)) {
+            val clean = content.trim()
+            if (clean.isEmpty()) continue
+            val role = if (rawRole == "model" || rawRole == "assistant") "assistant" else "user"
+            if (messages.length() == 0 && role != "user") continue
+            messages.put(JSONObject().put("role", role).put("content", clean))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", userMessage))
+
+        return JSONObject().apply {
+            put("model", model)
+            put("max_tokens", maxTokens)
+            if (systemPrompt.isNotBlank()) put("system", systemPrompt)
+            put("messages", messages)
         }.toString()
     }
 
@@ -257,13 +490,26 @@ object AiProviders {
         conn.connectTimeout = 8000
         conn.readTimeout = 15000
         conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("Authorization", "Bearer $apiKey")
+        if (apiKey.isNotBlank()) {
+            conn.setRequestProperty("Authorization", "Bearer $apiKey")
+        }
         conn.doOutput = true
         conn.doInput = true
 
         extraHeaders?.forEach { (key, value) ->
             conn.setRequestProperty(key, value)
         }
+    }
+
+    private fun configureAnthropicConnection(conn: HttpURLConnection, apiKey: String) {
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 8000
+        conn.readTimeout = 15000
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.setRequestProperty("x-api-key", apiKey)
+        conn.setRequestProperty("anthropic-version", "2023-06-01")
+        conn.doOutput = true
+        conn.doInput = true
     }
 
     private fun writeBody(conn: HttpURLConnection, body: String) {
@@ -277,7 +523,7 @@ object AiProviders {
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
-        
+
         if (code !in 200..299) {
             throw Exception("HTTP $code")
         }
@@ -287,6 +533,31 @@ object AiProviders {
         if (choices.length() > 0) {
             val message = choices.getJSONObject(0).getJSONObject("message")
             return message.getString("content")
+        }
+        throw Exception("No content in response")
+    }
+
+    private fun readAnthropicResponse(conn: HttpURLConnection): String {
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
+
+        if (code !in 200..299) {
+            throw Exception("HTTP $code")
+        }
+
+        val json = JSONObject(responseText)
+        val content = json.optJSONArray("content")
+        if (content != null && content.length() > 0) {
+            val sb = StringBuilder()
+            for (i in 0 until content.length()) {
+                val block = content.optJSONObject(i) ?: continue
+                if (block.optString("type") == "text") {
+                    sb.append(block.optString("text"))
+                }
+            }
+            val result = sb.toString().trim()
+            if (result.isNotEmpty()) return result
         }
         throw Exception("No content in response")
     }
@@ -355,6 +626,8 @@ object KeyPool {
         provider: AiProvider, model: String,
         history: List<Pair<String, String>>, userMessage: String, userName: String
     ): String {
+        val customBaseUrl = AppPrefs.str(context, "custom_base_url", AiProviders.DEFAULT_CUSTOM_BASE_URL)
+        val customModel = AppPrefs.str(context, "custom_model", AiProviders.DEFAULT_CUSTOM_MODEL)
         val order = listOf(provider) + AiProvider.values().filter { it != provider }
         var lastError = ""
         var tried = 0
@@ -367,7 +640,10 @@ object KeyPool {
             for (idx in usable) {
                 tried++
                 val useModel = if (prov == provider) model else prov.defaultModel
-                val reply = AiProviders.chat(prov, keys[idx].key, useModel, history, userMessage, userName)
+                val reply = AiProviders.chat(
+                    prov, keys[idx].key, useModel, history, userMessage, userName,
+                    customBaseUrl = customBaseUrl, customModel = customModel
+                )
                 if (!isErrorReply(reply)) {
                     if (keys[idx].status != "Working" || keys[idx].cooldownUntil != 0L) {
                         keys[idx] = keys[idx].copy(status = "Working", cooldownUntil = 0L)
@@ -386,5 +662,32 @@ object KeyPool {
         }
         return if (tried == 0) "No API key saved. Open Settings and add a free key (Gemini, Groq or OpenRouter), then I can reply."
         else "All saved keys failed. Last error: $lastError Add another key in Settings or wait for the limit to reset."
+    }
+
+    /** Raw system+user completion across saved keys/providers (used by AgentLoop). */
+    suspend fun rawCompleteWithFallback(
+        context: android.content.Context, email: String,
+        provider: AiProvider, model: String,
+        systemPrompt: String, userPrompt: String
+    ): String {
+        val customBaseUrl = AppPrefs.str(context, "custom_base_url", AiProviders.DEFAULT_CUSTOM_BASE_URL)
+        val customModel = AppPrefs.str(context, "custom_model", AiProviders.DEFAULT_CUSTOM_MODEL)
+        val order = listOf(provider) + AiProvider.values().filter { it != provider }
+        for (prov in order) {
+            val keys = load(context, email, prov)
+            if (keys.isEmpty()) continue
+            val now = System.currentTimeMillis()
+            val usable = keys.indices.filter { keys[it].cooldownUntil <= now && keys[it].status != "Invalid" }
+                .ifEmpty { keys.indices.toList() }
+            for (idx in usable) {
+                val useModel = if (prov == provider) model else prov.defaultModel
+                val reply = AiProviders.rawComplete(
+                    prov, keys[idx].key, useModel, systemPrompt, userPrompt,
+                    customBaseUrl = customBaseUrl, customModel = customModel
+                )
+                if (reply.isNotBlank()) return reply
+            }
+        }
+        return ""
     }
 }

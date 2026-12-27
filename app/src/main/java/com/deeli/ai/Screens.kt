@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.json.JSONArray
+import org.json.JSONObject
 
 object AppPrefs {
     private const val PREFS_NAME = "deeli_prefs"
@@ -73,6 +75,10 @@ object AppPrefs {
     private const val KEY_MEMORIES = "memories"
     private const val KEY_JOURNAL = "journal"
     private const val KEY_NOTIFICATIONS = "notifications"
+    private const val KEY_PHRASES = "my_phrases"
+    private const val KEY_SKILLS = "skills"
+    private const val KEY_LEARNED_ROUTES = "learned_routes"
+    private const val MAX_LEARNED_ROUTES = 30
 
     var onboardingDone: Boolean = false
     var userName: String = ""
@@ -109,6 +115,21 @@ object AppPrefs {
             get(ctx)?.getString(key, def) ?: def
         } catch (_: Exception) {
             def
+        }
+    }
+
+    fun int(ctx: Context, key: String, def: Int): Int {
+        return try {
+            get(ctx)?.getInt(key, def) ?: def
+        } catch (_: Exception) {
+            def
+        }
+    }
+
+    fun putInt(ctx: Context, key: String, value: Int) {
+        try {
+            get(ctx)?.edit()?.putInt(key, value)?.apply()
+        } catch (_: Exception) {
         }
     }
 
@@ -211,6 +232,134 @@ object AppPrefs {
             putStr(ctx, KEY_NOTIFICATIONS, updated.joinToString("\n"))
         } catch (_: Exception) {
         }
+    }
+
+    fun phrases(ctx: Context): Map<String, String> {
+        return try {
+            val raw = str(ctx, KEY_PHRASES, "")
+            if (raw.isBlank()) return emptyMap()
+            val obj = JSONObject(raw)
+            val result = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k, "").trim()
+                if (k.isNotBlank() && v.isNotBlank()) {
+                    result[k] = v
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun savePhrase(ctx: Context, phrase: String, command: String) {
+        try {
+            val key = phrase.trim().lowercase()
+            val cmd = command.trim()
+            if (key.isEmpty() || cmd.isEmpty()) return
+            val map = phrases(ctx).toMutableMap()
+            map[key] = cmd
+            val obj = JSONObject()
+            map.forEach { (k, v) -> obj.put(k, v) }
+            putStr(ctx, KEY_PHRASES, obj.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun deletePhrase(ctx: Context, phrase: String): Boolean {
+        return try {
+            val key = phrase.trim().lowercase()
+            val map = phrases(ctx).toMutableMap()
+            val removed = map.remove(key) != null
+            if (removed) {
+                val obj = JSONObject()
+                map.forEach { (k, v) -> obj.put(k, v) }
+                putStr(ctx, KEY_PHRASES, obj.toString())
+            }
+            removed
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun clearPhrases(ctx: Context) {
+        putStr(ctx, KEY_PHRASES, "")
+    }
+
+    fun skills(ctx: Context): List<Pair<String, String>> {
+        return try {
+            val raw = str(ctx, KEY_SKILLS, "")
+            if (raw.isBlank()) return emptyList()
+            val arr = JSONArray(raw)
+            val out = ArrayList<Pair<String, String>>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val title = o.optString("title", "").trim()
+                val inst = o.optString("instructions", "").trim()
+                if (title.isNotEmpty() && inst.isNotEmpty()) {
+                    out.add(title to inst)
+                }
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addSkill(ctx: Context, title: String, instructions: String) {
+        try {
+            val cleanTitle = title.trim()
+            val cleanInst = instructions.trim()
+            if (cleanTitle.isEmpty() || cleanInst.isEmpty()) return
+            val list = skills(ctx).filterNot { it.first.equals(cleanTitle, ignoreCase = true) }.toMutableList()
+            list.add(cleanTitle to cleanInst)
+            val arr = JSONArray()
+            list.takeLast(40).forEach { (t, ins) ->
+                arr.put(JSONObject().put("title", t).put("instructions", ins))
+            }
+            putStr(ctx, KEY_SKILLS, arr.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun clearSkills(ctx: Context) {
+        putStr(ctx, KEY_SKILLS, "")
+    }
+
+    fun learnedRoutes(ctx: Context): List<String> {
+        return try {
+            val raw = str(ctx, KEY_LEARNED_ROUTES, "")
+            if (raw.isBlank()) return emptyList()
+            val arr = JSONArray(raw)
+            val out = ArrayList<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i, "").trim()
+                if (item.isNotEmpty()) out.add(item)
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addLearnedRoute(ctx: Context, route: String) {
+        try {
+            val clean = route.replace("\n", " ").trim()
+            if (clean.isEmpty()) return
+            val list = learnedRoutes(ctx).filterNot { it == clean }.toMutableList()
+            list.add(clean)
+            val capped = if (list.size > MAX_LEARNED_ROUTES) list.takeLast(MAX_LEARNED_ROUTES) else list
+            val arr = JSONArray()
+            capped.forEach { arr.put(it) }
+            putStr(ctx, KEY_LEARNED_ROUTES, arr.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun clearLearnedRoutes(ctx: Context) {
+        putStr(ctx, KEY_LEARNED_ROUTES, "")
     }
 }
 
@@ -922,7 +1071,17 @@ fun CommandsGuideDialog(onDismiss: () -> Unit) {
             "Yaad rakho ke..." to "Koi zaroori baat memory me mehfooz karne ke liye",
             "Flashcards banao" to "Study aur revision ke cards tayyar karne ke liye",
             "Document scan karo" to "Camera se document ya note parhne ke liye",
-            "Bas (ruk jao)" to "Assistant ko foran rokne ya khamosh karne ke liye"
+            "18 x 4 / 15 + 27" to "Local calculator (bina internet safe calculation)",
+            "10 km to miles / 5 kg to pounds" to "Unit conversion (km/miles, kg/lbs, C/F, L/gal)",
+            "Tokyo me kya time hai" to "World clock (Tokyo, London, Dubai, New York, Riyadh, Delhi, Karachi, UTC)",
+            "Storage kitni free hai / Uptime" to "Phone status: storage, uptime, Android version, charging state",
+            "Maps par Lahore search karo" to "Google Maps search open karne ke liye",
+            "Calendar kholo" to "Aaj ki date ke sath calendar open karne ke liye",
+            "Display / Sound / Battery settings" to "Seedha wifi, bluetooth, sound, display, apps, battery, storage settings",
+            "Phrase sikhao: chai = youtube kholo" to "Apna custom shortcut phrase sikhane ke liye ('mere phrases' se dekhein)",
+            "Skill sikhao: title — hidayat" to "Assistant ko custom skill sikhane ke liye",
+            "Email draft banao leave request" to "Local email template tayyar karne ke liye (kabhi auto-send nahi)",
+            "Bas (ruk jao)" to "Assistant aur agent ko foran rokne ya khamosh karne ke liye"
         )
     }
 
@@ -989,7 +1148,8 @@ fun SettingsHubDialog(
     onMemories: () -> Unit,
     onCommands: () -> Unit,
     onBubble: () -> Unit,
-    bubbleOn: Boolean
+    bubbleOn: Boolean,
+    onClearHistory: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
 
@@ -1033,9 +1193,26 @@ fun SettingsHubDialog(
     val settingsScope = rememberCoroutineScope()
     var defaultAssistantExpanded by remember { mutableStateOf(false) }
     var privacyExpanded by remember { mutableStateOf(false) }
+    var agentMode by remember { mutableStateOf(AppPrefs.bool(ctx, "agent_mode", true)) }
+    var agentPreview by remember { mutableStateOf(AppPrefs.bool(ctx, "agent_preview", false)) }
+    var excludedApps by remember { mutableStateOf(AppPrefs.str(ctx, "excluded_apps", "")) }
+    var temporaryChat by remember { mutableStateOf(AppPrefs.bool(ctx, "temporary_chat", false)) }
+    var screenshotSharing by remember { mutableStateOf(AppPrefs.bool(ctx, "screenshot_sharing", false)) }
+    var customBaseUrl by remember {
+        mutableStateOf(AppPrefs.str(ctx, "custom_base_url", AiProviders.DEFAULT_CUSTOM_BASE_URL))
+    }
+    var customModel by remember {
+        mutableStateOf(AppPrefs.str(ctx, "custom_model", AiProviders.DEFAULT_CUSTOM_MODEL))
+    }
+    var appearance by remember { mutableStateOf(AppPrefs.str(ctx, "appearance", "Dark")) }
+    var skillsList by remember { mutableStateOf(AppPrefs.skills(ctx)) }
+    var routesCount by remember { mutableStateOf(AppPrefs.learnedRoutes(ctx).size) }
+    var skillsExpanded by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf("") }
 
     val moods = listOf("Assistant", "Dost (friendly)", "Teacher", "Professional")
     val languages = listOf("Roman Urdu", "English", "Urdu")
+    val appearances = listOf("Dark", "Light", "System")
 
     // Own Dialog + one scroll area. AlertDialog's built-in text slot also
     // scrolls, and the double scroll made headings draw over the cards.
@@ -1240,6 +1417,196 @@ fun SettingsHubDialog(
 
                 GlassDivider()
 
+                SectionLabel("Appearance")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    appearances.forEach { option ->
+                        SelectionPill(
+                            text = option,
+                            selected = appearance == option,
+                            onClick = {
+                                appearance = option
+                                AppPrefs.putStr(ctx, "appearance", option)
+                            }
+                        )
+                    }
+                }
+
+                GlassDivider()
+
+                SectionLabel("Agent / Screen Control")
+                SettingsSwitchRow(
+                    title = "Agent mode",
+                    subtitle = "Off hone par agent screen control nahi karega",
+                    checked = agentMode,
+                    onCheckedChange = {
+                        agentMode = it
+                        AppPrefs.putBool(ctx, "agent_mode", it)
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Preview har step",
+                    subtitle = "Click, type ya open_app se pehle highlight aur confirm poochhe",
+                    checked = agentPreview,
+                    onCheckedChange = {
+                        agentPreview = it
+                        AppPrefs.putBool(ctx, "agent_preview", it)
+                    }
+                )
+                OutlinedTextField(
+                    value = excludedApps,
+                    onValueChange = {
+                        excludedApps = it
+                        AppPrefs.putStr(ctx, "excluded_apps", it)
+                    },
+                    label = { Text("Excluded apps (comma separated)") },
+                    placeholder = { Text("com.example.bank, JazzCash", color = TextMuted) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = deeliFieldColors()
+                )
+                SettingsSwitchRow(
+                    title = "Temporary chat",
+                    subtitle = "On hone par chat history save aur load nahi hogi",
+                    checked = temporaryChat,
+                    onCheckedChange = {
+                        temporaryChat = it
+                        AppPrefs.putBool(ctx, "temporary_chat", it)
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Screenshot sharing (opt-in)",
+                    subtitle = "Default band. Android 14+ par support; alag ijazat zaroori",
+                    checked = screenshotSharing,
+                    onCheckedChange = {
+                        screenshotSharing = it
+                        AppPrefs.putBool(ctx, "screenshot_sharing", it)
+                    }
+                )
+                OutlinedTextField(
+                    value = customBaseUrl,
+                    onValueChange = {
+                        customBaseUrl = it
+                        AppPrefs.putStr(ctx, "custom_base_url", it)
+                    },
+                    label = { Text("Custom provider base URL") },
+                    placeholder = { Text("https://api.openai.com/v1", color = TextMuted) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = deeliFieldColors()
+                )
+                OutlinedTextField(
+                    value = customModel,
+                    onValueChange = {
+                        customModel = it
+                        AppPrefs.putStr(ctx, "custom_model", it)
+                    },
+                    label = { Text("Custom provider model") },
+                    placeholder = { Text("gpt-4o-mini", color = TextMuted) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = deeliFieldColors()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onClearHistory()
+                            statusBanner = "Chat history saaf ho gayi."
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GlassBorder)
+                    ) {
+                        Text("Clear history", color = IceCyan, fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            AppPrefs.clearLearnedRoutes(ctx)
+                            routesCount = 0
+                            statusBanner = "Learned routes saaf ho gaye."
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GlassBorder)
+                    ) {
+                        Text("Clear routes ($routesCount)", color = IceCyan, fontSize = 11.5.sp)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { skillsExpanded = !skillsExpanded },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GlassBorder)
+                    ) {
+                        Text("Skills dekho (${skillsList.size})", color = IceCyan, fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            AppPrefs.clearSkills(ctx)
+                            skillsList = emptyList()
+                            statusBanner = "Skills saaf ho gayi hain."
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GlassBorder)
+                    ) {
+                        Text("Clear skills", color = SoftMagenta, fontSize = 11.5.sp)
+                    }
+                }
+                if (skillsExpanded) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = NavyBg.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, GlassBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (skillsList.isEmpty()) {
+                                Text(
+                                    text = "Koi skill saved nahi. Bolo: skill sikhao: title — hidayat",
+                                    color = TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            } else {
+                                skillsList.forEach { (title, inst) ->
+                                    Text(
+                                        text = "• $title: $inst",
+                                        color = IceCyan,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (statusBanner.isNotBlank()) {
+                    Text(
+                        text = statusBanner,
+                        color = AuroraMint,
+                        fontSize = 12.sp
+                    )
+                }
+
+                GlassDivider()
+
                 SettingsRow(
                     title = "Accessibility",
                     subtitle = "Screen control ki ijazat kholo",
@@ -1292,7 +1659,7 @@ fun SettingsHubDialog(
                         border = BorderStroke(1.dp, VioletGlow.copy(alpha = 0.4f))
                     ) {
                         Text(
-                            text = "Tumhari API keys encrypted phone par mehfooz rehti hain. Server mode me keys server par rehti hain. Assistant tumhara password kabhi nahi mangta.",
+                            text = "Screen text model ko tab jata hai jab Agent mode on ho. Screenshot sharing alag opt-in hai (default band, Android 14+). Tumhari API keys encrypted phone par mehfooz rehti hain. Server mode me keys server par rehti hain. Assistant tumhara password kabhi nahi mangta.",
                             color = TextMuted,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
