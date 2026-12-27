@@ -1369,7 +1369,7 @@ private fun DeeliMainScreen(
             ModalDrawerSheet(
                 drawerContainerColor = DeepNavyBottom,
                 drawerContentColor = TextPrimary,
-                shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
             ) {
                 InstrumentLabel(
                     text = "Lab Navigation",
