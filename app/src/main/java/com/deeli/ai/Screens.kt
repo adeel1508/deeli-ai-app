@@ -31,7 +31,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -382,12 +381,22 @@ fun OnboardingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBg)
+            .background(
+                Brush.verticalGradient(
+                    listOf(DeepNavyTop, NavyBg, DeepNavyBottom)
+                )
+            )
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
+        InstrumentLabel(
+            text = "// SYS.INIT // Operator Setup",
+            accent = IceCyan,
+            rightTag = "LAB v0.13"
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
 
         GlowingOrb(
             active = true,
@@ -401,7 +410,7 @@ fun OnboardingScreen(
 
         Text(
             text = "Assalam o alaikum!",
-            color = Color.White,
+            color = TextPrimary,
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
@@ -419,23 +428,35 @@ fun OnboardingScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, GlassBorder)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .quantumGlassPanel(
+                    accent = AuroraMint,
+                    secondaryAccent = CyanGlow,
+                    cornerRadius = 18.dp,
+                    fillAlpha = 0.82f,
+                    borderAlpha = 0.42f,
+                    tickLength = 10.dp
+                )
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                InstrumentLabel(
+                    text = "SEC // Privacy Shield",
+                    accent = AuroraMint,
+                    rightTag = "LOCAL"
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Privacy aur Hifazat",
-                    color = CyanGlow,
-                    fontSize = 13.sp,
+                    color = TextPrimary,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Tumhari baatein tumhare phone ya account me rehti hain. Yeh assistant kabhi password nahi mangta, aur paisa ya order se pehle hamesha tum se poochhta hai.",
-                    color = TextMuted,
+                    color = TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
                 )
@@ -474,13 +495,18 @@ fun OnboardingScreen(
                 .fillMaxWidth()
                 .height(48.dp),
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.7f)),
+            border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.55f)),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = CardBg.copy(alpha = 0.5f),
+                containerColor = RecessedBg.copy(alpha = 0.55f),
                 contentColor = IceCyan
             )
         ) {
-            Text("Mic ki ijazat do", fontWeight = FontWeight.Medium)
+            Text(
+                "Mic ki ijazat do",
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.6.sp
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -491,13 +517,18 @@ fun OnboardingScreen(
                 .fillMaxWidth()
                 .height(48.dp),
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, VioletGlow.copy(alpha = 0.75f)),
+            border = BorderStroke(1.dp, VioletGlow.copy(alpha = 0.60f)),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = CardBg.copy(alpha = 0.5f),
-                contentColor = Color.White
+                containerColor = RecessedBg.copy(alpha = 0.55f),
+                contentColor = TextPrimary
             )
         ) {
-            Text("Google se login karo", fontWeight = FontWeight.Medium)
+            Text(
+                "Google se login karo",
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.6.sp
+            )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -522,17 +553,20 @@ fun OnboardingScreen(
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(CyanGlow, VioletGlow)
+                            colors = listOf(CyanGlow, VioletGlow, SoftMagenta)
                         ),
                         shape = RoundedCornerShape(20.dp)
-                    ),
+                    )
+                    .border(1.dp, IceCyan.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Shuru karo",
                     color = Color.White,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.2.sp
                 )
             }
         }
@@ -582,7 +616,7 @@ fun InfoCardsRow(
             label = "WEATHER",
             value = weatherText.ifBlank { "--" },
             subValue = "Lahore",
-            accent = IceCyan,
+            accent = AmberWarm,
             modifier = Modifier.weight(1f)
         )
         InfoGlassCard(
@@ -608,14 +642,14 @@ fun QuickCardsRow(
         QuickActionCard(
             title = "Music",
             subtitle = "Gaane chalao",
-            accent = CyanGlow,
+            accent = RosePulse,
             onClick = onMusic,
             modifier = Modifier.weight(1f)
         )
         QuickActionCard(
             title = "Study",
             subtitle = "Flashcards",
-            accent = VioletGlow,
+            accent = SkyBlue,
             onClick = onStudy,
             modifier = Modifier.weight(1f)
         )
@@ -635,13 +669,18 @@ fun BottomNavBar(
     onSelect: (String) -> Unit,
     onMic: () -> Unit
 ) {
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = CardBg.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, GlassBorder)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .quantumGlassPanel(
+                accent = CyanGlow,
+                secondaryAccent = VioletGlow,
+                cornerRadius = 26.dp,
+                fillAlpha = 0.90f,
+                borderAlpha = 0.48f,
+                tickLength = 12.dp
+            )
     ) {
         Row(
             modifier = Modifier
@@ -667,23 +706,38 @@ fun BottomNavBar(
 
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(68.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(CyanGlow, VioletGlow)
-                        )
+                    .background(RecessedBg.copy(alpha = 0.72f))
+                    .border(
+                        1.5.dp,
+                        Brush.linearGradient(listOf(IceCyan, VioletGlow, SoftMagenta)),
+                        CircleShape
                     )
-                    .border(2.dp, IceCyan.copy(alpha = 0.65f), CircleShape)
                     .clickable(onClick = onMic),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Mic",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(CyanGlow, VioletGlow)
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "MIC",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.4.sp
+                    )
+                }
             }
 
             NavItem(
@@ -713,14 +767,16 @@ fun MemoriesDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DialogSurface,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        shape = RoundedCornerShape(24.dp),
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(26.dp),
         title = {
-            Text(
-                text = "Memories",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+            LabDialogTitle(
+                code = "// MEM.BANK // Saved Data",
+                title = "Memories",
+                accent = SoftMagenta,
+                rightTag = "${items.size} SAVED"
             )
         },
         text = {
@@ -756,9 +812,10 @@ fun MemoriesDialog(onDismiss: () -> Unit) {
                             containerColor = CyanGlow,
                             contentColor = NavyBg
                         ),
+                        border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Text("Add", fontWeight = FontWeight.Bold)
+                        Text("ADD", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
                     }
                 }
 
@@ -771,31 +828,54 @@ fun MemoriesDialog(onDismiss: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (items.isEmpty()) {
-                        Text(
+                        LabEmptyState(
                             text = "Abhi koi memory nahi. Bolo: yaad rakho ke...",
-                            color = TextMuted,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            modifier = Modifier.padding(vertical = 12.dp)
+                            accent = SoftMagenta
                         )
                     } else {
                         items.forEachIndexed { index, entry ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = CardBg.copy(alpha = 0.72f),
-                                border = BorderStroke(1.dp, GlassBorder)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .quantumGlassPanel(
+                                        accent = SoftMagenta,
+                                        secondaryAccent = VioletGlow,
+                                        cornerRadius = 15.dp,
+                                        fillAlpha = 0.74f,
+                                        borderAlpha = 0.34f,
+                                        tickLength = 7.dp
+                                    )
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
+                                        text = (index + 1).toString().padStart(2, '0'),
+                                        color = SoftMagenta,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.dp)
+                                            .height(26.dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(SoftMagenta, VioletGlow)
+                                                )
+                                            )
+                                    )
+                                    Text(
                                         text = entry,
-                                        color = Color.White,
+                                        color = TextPrimary,
                                         fontSize = 13.sp,
+                                        lineHeight = 18.sp,
                                         modifier = Modifier.weight(1f)
                                     )
                                     TextButton(
@@ -805,9 +885,11 @@ fun MemoriesDialog(onDismiss: () -> Unit) {
                                         }
                                     ) {
                                         Text(
-                                            text = "Delete",
-                                            color = SoftMagenta,
-                                            fontSize = 12.sp
+                                            text = "DELETE",
+                                            color = RosePulse,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            letterSpacing = 0.7.sp
                                         )
                                     }
                                 }
@@ -819,7 +901,7 @@ fun MemoriesDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Band karo", color = CyanGlow)
+                Text("Band karo", color = IceCyan, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp)
             }
         }
     )
@@ -834,14 +916,16 @@ fun JournalDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DialogSurface,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        shape = RoundedCornerShape(24.dp),
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(26.dp),
         title = {
-            Text(
-                text = "Journal",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+            LabDialogTitle(
+                code = "// LOG.BOOK // Daily Entries",
+                title = "Journal",
+                accent = SkyBlue,
+                rightTag = "${entries.size} LOGGED"
             )
         },
         text = {
@@ -877,9 +961,10 @@ fun JournalDialog(onDismiss: () -> Unit) {
                             containerColor = CyanGlow,
                             contentColor = NavyBg
                         ),
+                        border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Text("Add", fontWeight = FontWeight.Bold)
+                        Text("ADD", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
                     }
                 }
 
@@ -892,27 +977,43 @@ fun JournalDialog(onDismiss: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (entries.isEmpty()) {
-                        Text(
+                        LabEmptyState(
                             text = "Abhi journal khali hai. Apni roz ki baat yahan likho.",
-                            color = TextMuted,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 12.dp)
+                            accent = SkyBlue
                         )
                     } else {
-                        entries.forEach { item ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = CardBg.copy(alpha = 0.72f),
-                                border = BorderStroke(1.dp, GlassBorder)
+                        entries.forEachIndexed { index, item ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .quantumGlassPanel(
+                                        accent = SkyBlue,
+                                        secondaryAccent = CyanGlow,
+                                        cornerRadius = 15.dp,
+                                        fillAlpha = 0.74f,
+                                        borderAlpha = 0.34f,
+                                        tickLength = 7.dp
+                                    )
                             ) {
-                                Text(
-                                    text = item,
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                    modifier = Modifier.padding(12.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "LOG." + (index + 1).toString().padStart(2, '0'),
+                                        color = SkyBlue,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = item,
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -921,7 +1022,7 @@ fun JournalDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Band karo", color = CyanGlow)
+                Text("Band karo", color = IceCyan, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp)
             }
         }
     )
@@ -938,14 +1039,16 @@ fun NotificationsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DialogSurface,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        shape = RoundedCornerShape(24.dp),
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(26.dp),
         title = {
-            Text(
-                text = "Notifications",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+            LabDialogTitle(
+                code = "// SIG.FEED // Alerts",
+                title = "Notifications",
+                accent = AmberWarm,
+                rightTag = "LIVE"
             )
         },
         text = {
@@ -964,19 +1067,39 @@ fun NotificationsDialog(
                         fontSize = 13.sp
                     )
                 } else {
-                    reminders.forEach { reminder ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = CardBg.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, GlassBorder)
+                    reminders.forEachIndexed { index, reminder ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .quantumGlassPanel(
+                                    accent = AmberWarm,
+                                    secondaryAccent = RosePulse,
+                                    cornerRadius = 15.dp,
+                                    fillAlpha = 0.74f,
+                                    borderAlpha = 0.36f,
+                                    tickLength = 7.dp
+                                )
                         ) {
-                            Text(
-                                text = reminder,
-                                color = IceCyan,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "T-" + (index + 1).toString().padStart(2, '0'),
+                                    color = AmberWarm,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = reminder,
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -990,19 +1113,44 @@ fun NotificationsDialog(
                         fontSize = 13.sp
                     )
                 } else {
-                    notes.forEach { note ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = CardBg.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, GlassBorder)
+                    notes.forEachIndexed { index, note ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .quantumGlassPanel(
+                                    accent = SkyBlue,
+                                    secondaryAccent = VioletGlow,
+                                    cornerRadius = 15.dp,
+                                    fillAlpha = 0.74f,
+                                    borderAlpha = 0.32f,
+                                    tickLength = 7.dp
+                                )
                         ) {
-                            Text(
-                                text = note,
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(SkyBlue)
+                                )
+                                Text(
+                                    text = note,
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = (index + 1).toString().padStart(2, '0'),
+                                    color = TextMuted,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
                         }
                     }
                 }
@@ -1010,7 +1158,7 @@ fun NotificationsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Band karo", color = CyanGlow)
+                Text("Band karo", color = IceCyan, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp)
             }
         }
     )
@@ -1025,14 +1173,16 @@ fun ScanDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DialogSurface,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        shape = RoundedCornerShape(24.dp),
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(26.dp),
         title = {
-            Text(
-                text = "Visual Scan",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+            LabDialogTitle(
+                code = "// OPTIC.SCAN // Vision",
+                title = "Visual Scan",
+                accent = CyanGlow,
+                rightTag = "CAM READY"
             )
         },
         text = {
@@ -1062,7 +1212,7 @@ fun ScanDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Band karo", color = CyanGlow)
+                Text("Band karo", color = IceCyan, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp)
             }
         }
     )
@@ -1097,14 +1247,16 @@ fun CommandsGuideDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DialogSurface,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        shape = RoundedCornerShape(24.dp),
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(26.dp),
         title = {
-            Text(
-                text = "Commands & Guide",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+            LabDialogTitle(
+                code = "// CMD.INDEX // Voice Ops",
+                title = "Commands & Guide",
+                accent = VioletGlow,
+                rightTag = "${commands.size} CMDS"
             )
         },
         text = {
@@ -1115,26 +1267,49 @@ fun CommandsGuideDialog(onDismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                commands.forEach { (cmd, desc) ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = CardBg.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, GlassBorder)
+                commands.forEachIndexed { index, (cmd, desc) ->
+                    val accent = listOf(
+                        CyanGlow, VioletGlow, SoftMagenta, SkyBlue, AuroraMint
+                    )[index % 5]
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .quantumGlassPanel(
+                                accent = accent,
+                                secondaryAccent = VioletGlow,
+                                cornerRadius = 15.dp,
+                                fillAlpha = 0.74f,
+                                borderAlpha = 0.32f,
+                                tickLength = 7.dp
+                            )
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
-                                text = cmd,
-                                color = IceCyan,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
+                                text = ">" + (index + 1).toString().padStart(2, '0'),
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = desc,
-                                color = TextMuted,
-                                fontSize = 12.sp
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cmd,
+                                    color = IceCyan,
+                                    fontSize = 13.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = desc,
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -1142,7 +1317,7 @@ fun CommandsGuideDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Samajh gaya", color = CyanGlow)
+                Text("Samajh gaya", color = IceCyan, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp)
             }
         }
     )
@@ -1229,22 +1404,27 @@ fun SettingsHubDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 640.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = DialogSurface,
-            border = BorderStroke(1.dp, GlassBorder)
+                .heightIn(max = 640.dp)
+                .quantumGlassPanel(
+                    accent = CyanGlow,
+                    secondaryAccent = VioletGlow,
+                    cornerRadius = 26.dp,
+                    fillAlpha = 0.94f,
+                    borderAlpha = 0.50f,
+                    tickLength = 14.dp
+                )
         ) {
             Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-                Text(
-                    text = "Settings",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
+                LabDialogTitle(
+                    code = "// SYS.CONFIG // Control Deck",
+                    title = "Settings",
+                    accent = CyanGlow,
+                    rightTag = "LAB"
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1534,7 +1714,11 @@ fun SettingsHubDialog(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GlassBorder)
+                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.38f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = RecessedBg.copy(alpha = 0.50f),
+                            contentColor = IceCyan
+                        )
                     ) {
                         Text("Clear history", color = IceCyan, fontSize = 11.5.sp)
                     }
@@ -1546,7 +1730,11 @@ fun SettingsHubDialog(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GlassBorder)
+                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.38f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = RecessedBg.copy(alpha = 0.50f),
+                            contentColor = IceCyan
+                        )
                     ) {
                         Text("Clear routes ($routesCount)", color = IceCyan, fontSize = 11.5.sp)
                     }
@@ -1559,7 +1747,11 @@ fun SettingsHubDialog(
                         onClick = { skillsExpanded = !skillsExpanded },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GlassBorder)
+                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.38f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = RecessedBg.copy(alpha = 0.50f),
+                            contentColor = IceCyan
+                        )
                     ) {
                         Text("Skills dekho (${skillsList.size})", color = IceCyan, fontSize = 11.5.sp)
                     }
@@ -1571,22 +1763,37 @@ fun SettingsHubDialog(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GlassBorder)
+                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.38f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = RecessedBg.copy(alpha = 0.50f),
+                            contentColor = IceCyan
+                        )
                     ) {
                         Text("Clear skills", color = SoftMagenta, fontSize = 11.5.sp)
                     }
                 }
                 if (skillsExpanded) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = NavyBg.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, GlassBorder)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .quantumGlassPanel(
+                                accent = SoftMagenta,
+                                secondaryAccent = VioletGlow,
+                                cornerRadius = 14.dp,
+                                fillAlpha = 0.66f,
+                                borderAlpha = 0.34f,
+                                tickLength = 7.dp
+                            )
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            InstrumentLabel(
+                                text = "SKL // Installed Skills",
+                                accent = SoftMagenta,
+                                rightTag = "${skillsList.size}"
+                            )
                             if (skillsList.isEmpty()) {
                                 Text(
                                     text = "Koi skill saved nahi. Bolo: skill sikhao: title — hidayat",
@@ -1607,11 +1814,26 @@ fun SettingsHubDialog(
                     }
                 }
                 if (statusBanner.isNotBlank()) {
-                    Text(
-                        text = statusBanner,
-                        color = AuroraMint,
-                        fontSize = 12.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .quantumGlassPanel(
+                                accent = AuroraMint,
+                                secondaryAccent = CyanGlow,
+                                cornerRadius = 12.dp,
+                                fillAlpha = 0.62f,
+                                borderAlpha = 0.42f,
+                                showCornerTicks = false
+                            )
+                    ) {
+                        Text(
+                            text = "// " + statusBanner,
+                            color = AuroraMint,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
                 }
 
                 GlassDivider()
@@ -1628,11 +1850,17 @@ fun SettingsHubDialog(
                     onClick = { defaultAssistantExpanded = !defaultAssistantExpanded }
                 )
                 if (defaultAssistantExpanded) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = NavyBg.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.35f))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .quantumGlassPanel(
+                                accent = CyanGlow,
+                                secondaryAccent = SkyBlue,
+                                cornerRadius = 14.dp,
+                                fillAlpha = 0.66f,
+                                borderAlpha = 0.38f,
+                                tickLength = 7.dp
+                            )
                     ) {
                         Text(
                             text = "Settings > Apps > Default apps > Digital assistant app > Deeli AI",
@@ -1661,11 +1889,17 @@ fun SettingsHubDialog(
                     onClick = { privacyExpanded = !privacyExpanded }
                 )
                 if (privacyExpanded) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = NavyBg.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, VioletGlow.copy(alpha = 0.4f))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .quantumGlassPanel(
+                                accent = AuroraMint,
+                                secondaryAccent = VioletGlow,
+                                cornerRadius = 14.dp,
+                                fillAlpha = 0.66f,
+                                borderAlpha = 0.38f,
+                                tickLength = 7.dp
+                            )
                     ) {
                         Text(
                             text = "Screen text model ko tab jata hai jab Agent mode on ho. Screenshot sharing alag opt-in hai (default band, Android 14+). Tumhari API keys encrypted phone par mehfooz rehti hain. Server mode me keys server par rehti hain. Assistant tumhara password kabhi nahi mangta.",
@@ -1683,7 +1917,7 @@ fun SettingsHubDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Band karo", color = CyanGlow)
+                        Text("Band karo", color = IceCyan, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp)
                     }
                 }
             }
@@ -1700,60 +1934,76 @@ fun DrawerContent(
         modifier = Modifier
             .fillMaxHeight()
             .width(290.dp)
-            .background(NavyBg)
+            .background(
+                Brush.verticalGradient(
+                    listOf(DeepNavyTop, NavyBg, DeepNavyBottom)
+                )
+            )
+            .border(1.dp, GlassBorder)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = CardBg.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, GlassBorder)
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlowingOrb(
-                    active = true,
-                    modifier = Modifier.size(52.dp),
-                    listening = false,
-                    thinking = false,
-                    speaking = false
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .quantumGlassPanel(
+                    accent = CyanGlow,
+                    secondaryAccent = SoftMagenta,
+                    cornerRadius = 20.dp,
+                    fillAlpha = 0.86f,
+                    borderAlpha = 0.46f,
+                    tickLength = 11.dp
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = assistantName.ifBlank { "Deeli" },
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                InstrumentLabel(
+                    text = "// Operator Console",
+                    accent = IceCyan,
+                    rightTag = "ONLINE"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GlowingOrb(
+                        active = true,
+                        modifier = Modifier.size(52.dp),
+                        listening = false,
+                        thinking = false,
+                        speaking = false
                     )
-                    Text(
-                        text = "Tumhara mobile assistant",
-                        color = TextMuted,
-                        fontSize = 12.sp
-                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = assistantName.ifBlank { "Deeli" },
+                            color = TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Tumhara mobile assistant",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+        InstrumentLabel(text = "Navigation", accent = CyanGlow, rightTag = "// NAV")
+        Spacer(modifier = Modifier.height(4.dp))
 
         DrawerRow(label = "Home", glyph = "⌂", onClick = { onSelect("home") })
         DrawerRow(label = "Visual Scan", glyph = "◎", onClick = { onSelect("scan") })
         DrawerRow(label = "Memories", glyph = "✦", onClick = { onSelect("memories") })
         DrawerRow(label = "Chat", glyph = "☰", onClick = { onSelect("chat") })
 
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "WORKSPACES",
-            color = CyanGlow,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-        )
+        Spacer(modifier = Modifier.height(12.dp))
+        GlassDivider()
+        Spacer(modifier = Modifier.height(6.dp))
+        InstrumentLabel(text = "Workspaces", accent = VioletGlow, rightTag = "// MODS")
+        Spacer(modifier = Modifier.height(4.dp))
 
         DrawerRow(label = "Study", glyph = "•", onClick = { onSelect("study") })
         DrawerRow(label = "Documents", glyph = "•", onClick = { onSelect("documents") })
@@ -1765,16 +2015,89 @@ fun DrawerContent(
 
 @Composable
 private fun deeliFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = CyanGlow,
+    focusedBorderColor = IceCyan,
     unfocusedBorderColor = GlassBorder,
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary,
     focusedLabelColor = CyanGlow,
     unfocusedLabelColor = TextMuted,
+    focusedPlaceholderColor = TextMuted,
+    unfocusedPlaceholderColor = TextMuted.copy(alpha = 0.75f),
     cursorColor = CyanGlow,
-    focusedContainerColor = CardBg.copy(alpha = 0.5f),
-    unfocusedContainerColor = CardBg.copy(alpha = 0.38f)
+    focusedContainerColor = RecessedBg.copy(alpha = 0.72f),
+    unfocusedContainerColor = RecessedBg.copy(alpha = 0.55f)
 )
+
+/** Scientific dialog header: monospace instrument code, bold title, holographic rule. */
+@Composable
+private fun LabDialogTitle(
+    code: String,
+    title: String,
+    accent: Color,
+    rightTag: String? = null
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        InstrumentLabel(text = code, accent = accent, rightTag = rightTag)
+        Spacer(modifier = Modifier.height(7.dp))
+        Text(
+            text = title,
+            color = TextPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 21.sp,
+            letterSpacing = (-0.2).sp
+        )
+        Spacer(modifier = Modifier.height(9.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            accent.copy(alpha = 0.85f),
+                            VioletGlow.copy(alpha = 0.45f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+    }
+}
+
+/** Recessed "no data" readout used by the list dialogs. */
+@Composable
+private fun LabEmptyState(text: String, accent: Color) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .quantumGlassPanel(
+                accent = accent,
+                secondaryAccent = VioletGlow,
+                cornerRadius = 14.dp,
+                fillAlpha = 0.58f,
+                borderAlpha = 0.30f,
+                tickLength = 7.dp
+            )
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(
+                text = "// NO DATA",
+                color = accent,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = text,
+                color = TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        }
+    }
+}
 
 @Composable
 private fun InfoGlassCard(
@@ -1784,13 +2107,17 @@ private fun InfoGlassCard(
     modifier: Modifier = Modifier,
     subValue: String = ""
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = CardBg.copy(alpha = 0.74f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f))
+    Box(
+        modifier = modifier.quantumGlassPanel(
+            accent = accent,
+            secondaryAccent = VioletGlow,
+            cornerRadius = 14.dp,
+            fillAlpha = 0.80f,
+            borderAlpha = 0.42f,
+            tickLength = 7.dp
+        )
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1800,36 +2127,51 @@ private fun InfoGlassCard(
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(accent)
+                        .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
                 )
                 Text(
                     text = label,
-                    color = TextMuted,
+                    color = accent.copy(alpha = 0.92f),
                     fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
                     maxLines = 1
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = value,
-                color = Color.White,
-                fontSize = 13.5.sp,
+                color = TextPrimary,
+                fontSize = 15.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (subValue.isNotBlank()) {
-                Spacer(modifier = Modifier.height(1.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subValue,
-                    color = accent.copy(alpha = 0.85f),
+                    color = TextSecondary,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            // Telemetry tick strip
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(5) { i ->
+                    Box(
+                        modifier = Modifier
+                            .width(9.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(accent.copy(alpha = 0.25f + i * 0.16f))
+                    )
+                }
             }
         }
     }
@@ -1843,24 +2185,60 @@ private fun QuickActionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = CardBg.copy(alpha = 0.76f),
-        border = BorderStroke(1.dp, GlassBorder)
+    val tag = when (title) {
+        "Music" -> "AUD.01"
+        "Study" -> "MEM.02"
+        "Journal" -> "LOG.03"
+        else -> "MOD"
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .quantumGlassPanel(
+                accent = accent,
+                secondaryAccent = VioletGlow,
+                cornerRadius = 18.dp,
+                fillAlpha = 0.82f,
+                borderAlpha = 0.42f,
+                tickLength = 9.dp
+            )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "// $tag",
+                    color = accent,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+            }
+            Spacer(modifier = Modifier.height(9.dp))
             Box(
                 modifier = Modifier
-                    .width(24.dp)
+                    .width(28.dp)
                     .height(3.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(accent)
+                    .background(
+                        Brush.horizontalGradient(listOf(accent, VioletGlow))
+                    )
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
@@ -1885,33 +2263,60 @@ private fun NavItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tint = if (selected) CyanGlow else TextMuted
+    val tint = if (selected) IceCyan else TextMuted
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (selected) {
+                    Brush.verticalGradient(
+                        listOf(
+                            CyanGlow.copy(alpha = 0.26f),
+                            VioletGlow.copy(alpha = 0.16f)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Transparent)
+                    )
+                }
+            )
+            .border(
+                1.dp,
+                if (selected) CyanGlow.copy(alpha = 0.50f) else Color.Transparent,
+                RoundedCornerShape(16.dp)
+            )
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 7.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = glyph,
             color = tint,
-            fontSize = 14.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = label,
+            text = label.uppercase(),
             color = tint,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            letterSpacing = 0.6.sp,
             maxLines = 1
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Box(
             modifier = Modifier
-                .size(4.dp)
+                .size(if (selected) 5.dp else 4.dp)
                 .clip(CircleShape)
                 .background(if (selected) CyanGlow else Color.Transparent)
+                .border(
+                    1.dp,
+                    if (selected) IceCyan.copy(alpha = 0.7f) else Color.Transparent,
+                    CircleShape
+                )
         )
     }
 }
@@ -1923,13 +2328,24 @@ private fun ScanModeRow(
     accent: Color,
     onClick: () -> Unit
 ) {
-    Surface(
+    val tag = when {
+        title.startsWith("Document") -> "CAM.01"
+        title.startsWith("Photo") -> "IMG.02"
+        else -> "ASK.03"
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = CardBg.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, GlassBorder)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .quantumGlassPanel(
+                accent = accent,
+                secondaryAccent = VioletGlow,
+                cornerRadius = 18.dp,
+                fillAlpha = 0.80f,
+                borderAlpha = 0.42f,
+                tickLength = 9.dp
+            )
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -1937,15 +2353,33 @@ private fun ScanModeRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
-                    .background(accent)
-            )
+                    .background(accent.copy(alpha = 0.14f))
+                    .border(1.dp, accent.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "// $tag",
+                    color = accent,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp
+                )
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1953,37 +2387,80 @@ private fun ScanModeRow(
                 Text(
                     text = subtitle,
                     color = TextMuted,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
                 )
             }
+            Text(
+                text = "›",
+                color = accent,
+                fontSize = 20.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        color = CyanGlow,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.SemiBold,
+    val accent = when (text) {
+        "Identity" -> IceCyan
+        "Mood & Personality" -> SoftMagenta
+        "Voice & Language" -> SkyBlue
+        "Custom Instructions" -> VioletGlow
+        "Appearance" -> RosePulse
+        "Agent / Screen Control" -> AuroraMint
+        "Reminders" -> AmberWarm
+        "Recent Notifications" -> SkyBlue
+        else -> CyanGlow
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(DialogSurface)
-            .padding(top = 6.dp, bottom = 2.dp)
-    )
+            .padding(top = 8.dp, bottom = 2.dp)
+    ) {
+        InstrumentLabel(text = text, accent = accent, rightTag = "// MOD")
+    }
 }
 
 @Composable
 private fun GlassDivider() {
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp)
-            .height(1.dp)
-            .background(GlassBorder)
-    )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, CyanGlow.copy(alpha = 0.45f))
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(IceCyan)
+                .border(1.dp, CyanGlow.copy(alpha = 0.55f), CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(VioletGlow.copy(alpha = 0.45f), Color.Transparent)
+                    )
+                )
+        )
+    }
 }
 
 @Composable
@@ -1992,22 +2469,56 @@ private fun SelectionPill(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) CyanGlow.copy(alpha = 0.22f) else CardBg.copy(alpha = 0.55f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) CyanGlow else GlassBorder
-        )
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (selected) {
+                    Brush.horizontalGradient(
+                        listOf(
+                            CyanGlow.copy(alpha = 0.34f),
+                            VioletGlow.copy(alpha = 0.30f)
+                        )
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(
+                            RecessedBg.copy(alpha = 0.60f),
+                            RecessedBg.copy(alpha = 0.45f)
+                        )
+                    )
+                }
+            )
+            .border(
+                1.dp,
+                if (selected) {
+                    Brush.horizontalGradient(listOf(IceCyan, SoftMagenta))
+                } else {
+                    Brush.horizontalGradient(listOf(GlassBorder, GlassBorder))
+                },
+                RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
     ) {
-        Text(
-            text = text,
-            color = if (selected) IceCyan else TextMuted,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) IceCyan else TextMuted.copy(alpha = 0.55f))
+            )
+            Text(
+                text = text,
+                color = if (selected) TextPrimary else TextMuted,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            )
+        }
     }
 }
 
@@ -2017,25 +2528,63 @@ private fun SettingsRow(
     subtitle: String,
     onClick: () -> Unit
 ) {
-    Surface(
+    val accent = when (title) {
+        "AI Provider & Model" -> VioletGlow
+        "Account / Google login" -> AuroraMint
+        "Accessibility" -> SkyBlue
+        "Default Assistant" -> CyanGlow
+        "Memories" -> SoftMagenta
+        "Commands & Guide" -> AmberWarm
+        "Privacy" -> RosePulse
+        else -> CyanGlow
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = CardBg.copy(alpha = 0.68f),
-        border = BorderStroke(1.dp, GlassBorder)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .quantumGlassPanel(
+                accent = accent,
+                secondaryAccent = VioletGlow,
+                cornerRadius = 16.dp,
+                fillAlpha = 0.74f,
+                borderAlpha = 0.34f,
+                tickLength = 8.dp
             )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Brush.verticalGradient(listOf(accent, VioletGlow)))
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
             Text(
-                text = subtitle,
-                color = TextMuted,
-                fontSize = 12.sp
+                text = "›",
+                color = accent,
+                fontSize = 20.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -2048,29 +2597,62 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = CardBg.copy(alpha = 0.68f),
-        border = BorderStroke(1.dp, GlassBorder)
+    val accent = if (checked) AuroraMint else CyanGlow
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .quantumGlassPanel(
+                accent = accent,
+                secondaryAccent = VioletGlow,
+                cornerRadius = 16.dp,
+                fillAlpha = 0.74f,
+                borderAlpha = if (checked) 0.46f else 0.30f,
+                tickLength = 8.dp
+            )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                accent.copy(alpha = if (checked) 1f else 0.45f),
+                                VioletGlow.copy(alpha = if (checked) 0.9f else 0.35f)
+                            )
+                        )
+                    )
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     color = TextMuted,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = if (checked) "// STATE: ON" else "// STATE: OFF",
+                    color = accent.copy(alpha = 0.85f),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
                 )
             }
             Switch(
@@ -2078,9 +2660,11 @@ private fun SettingsSwitchRow(
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = NavyBg,
-                    checkedTrackColor = CyanGlow,
+                    checkedTrackColor = AuroraMint,
+                    checkedBorderColor = IceCyan.copy(alpha = 0.65f),
                     uncheckedThumbColor = TextMuted,
-                    uncheckedTrackColor = NavyBg
+                    uncheckedTrackColor = RecessedBg,
+                    uncheckedBorderColor = GlassBorder
                 )
             )
         }
@@ -2093,29 +2677,65 @@ private fun DrawerRow(
     glyph: String,
     onClick: () -> Unit
 ) {
-    Surface(
+    val accent = when (label) {
+        "Home" -> CyanGlow
+        "Visual Scan" -> SkyBlue
+        "Memories" -> SoftMagenta
+        "Chat" -> VioletGlow
+        "Study" -> AuroraMint
+        "Documents" -> AmberWarm
+        "Notifications" -> RosePulse
+        "Settings" -> IceCyan
+        "Account" -> AuroraMint
+        else -> CyanGlow
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = CardBg.copy(alpha = 0.48f),
-        border = BorderStroke(1.dp, GlassBorder.copy(alpha = 0.6f))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .quantumGlassPanel(
+                accent = accent,
+                secondaryAccent = VioletGlow,
+                cornerRadius = 16.dp,
+                fillAlpha = 0.66f,
+                borderAlpha = 0.30f,
+                tickLength = 8.dp
+            )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Text(
-                text = glyph,
-                color = CyanGlow,
-                fontSize = 14.sp,
-                modifier = Modifier.width(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.13f))
+                    .border(1.dp, accent.copy(alpha = 0.50f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = glyph,
+                    color = accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Text(
                 text = label,
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "›",
+                color = accent.copy(alpha = 0.85f),
+                fontSize = 18.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
             )
         }
     }

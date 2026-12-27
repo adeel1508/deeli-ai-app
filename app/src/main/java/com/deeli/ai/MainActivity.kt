@@ -20,7 +20,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +33,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -61,6 +61,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -1365,7 +1366,17 @@ private fun DeeliMainScreen(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = NavyBg) {
+            ModalDrawerSheet(
+                drawerContainerColor = DeepNavyBottom,
+                drawerContentColor = TextPrimary,
+                shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+            ) {
+                InstrumentLabel(
+                    text = "Lab Navigation",
+                    accent = CyanGlow,
+                    rightTag = "SYS.02",
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 4.dp)
+                )
                 DrawerContent(assistantName = assistantName) { key ->
                     scope.launch { drawerState.close() }
                     when (key) {
@@ -1383,7 +1394,11 @@ private fun DeeliMainScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBg)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(DeepNavyTop, NavyBg, DeepNavyBottom)
+                )
+            )
     ) {
         CosmicBackground()
 
@@ -1394,31 +1409,29 @@ private fun DeeliMainScreen(
                 .imePadding()
         ) {
             // Unified single-page scrollable content: header, orb, status, feature cards, and chat messages
-            val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            val density = LocalDensity.current
+            val imeOpen by remember(density) {
+                derivedStateOf { WindowInsets.ime.getBottom(density) > 0 }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .clipToBounds(),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)
+                contentPadding = PaddingValues(top = 4.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item(key = "menu_row") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Text("☰  Menu", color = CyanGlow, fontWeight = FontWeight.Bold)
-                        }
-                        TextButton(onClick = { showNotifications = true }) {
-                            Text("Notifications", color = IceCyan)
-                        }
-                    }
+                item(key = "sys_strip", contentType = "strip") {
+                    InstrumentLabel(
+                        text = "Quantum Orb Lab",
+                        accent = CyanGlow,
+                        rightTag = "SYS.01 · ONLINE",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                    )
                 }
 
-                item(key = "header") {
+                item(key = "header", contentType = "header") {
                     HomeHeader(
                         greeting = greeting,
                         accountName = account?.name,
@@ -1426,51 +1439,115 @@ private fun DeeliMainScreen(
                         onSettings = {
                             bubbleOn = OverlayService.isRunning
                             showSettingsHub = true
-                        }
+                        },
+                        onMenu = { scope.launch { drawerState.open() } },
+                        onNotifications = { showNotifications = true },
+                        hasNotifications = reminders.isNotEmpty()
                     )
                 }
 
-                item(key = "orb") {
-                    Box(
+                item(key = "orb_chamber", contentType = "orb") {
+                    // Orb chamber: frosted quantum-glass instrument housing with
+                    // corner ticks, side readout ticks and the status readout inside.
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 2.dp, bottom = 2.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(horizontal = 14.dp)
+                            .quantumGlassPanel(
+                                accent = VioletGlow,
+                                secondaryAccent = CyanGlow,
+                                cornerRadius = 26.dp,
+                                fillAlpha = 0.52f,
+                                borderAlpha = 0.44f,
+                                tickLength = 13.dp
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        GlowingOrb(
-                            active = listening || loading || speaking,
-                            modifier = Modifier.size(196.dp),
+                        InstrumentLabel(
+                            text = "Core · Orb-01",
+                            accent = IceCyan,
+                            rightTag = when {
+                                listening -> "Listening"
+                                loading -> "Thinking"
+                                speaking -> "Speaking"
+                                else -> "Standby"
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                repeat(5) { i ->
+                                    Box(
+                                        modifier = Modifier
+                                            .width(if (i == 2) 14.dp else 9.dp)
+                                            .height(2.dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(IceCyan.copy(alpha = if (listening) 0.95f else 0.38f + i * 0.08f))
+                                    )
+                                }
+                            }
+                            GlowingOrb(
+                                active = listening || loading || speaking,
+                                modifier = Modifier.size(204.dp),
+                                listening = listening,
+                                thinking = loading,
+                                speaking = speaking,
+                                voiceAmp = if (listening) voiceAmp else 0f
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                repeat(5) { i ->
+                                    Box(
+                                        modifier = Modifier
+                                            .width(if (i == 2) 14.dp else 9.dp)
+                                            .height(2.dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(SoftMagenta.copy(alpha = if (speaking) 0.95f else 0.38f + i * 0.08f))
+                                    )
+                                }
+                            }
+                        }
+                        OrbStatusPill(
+                            statusText = statusText,
                             listening = listening,
                             thinking = loading,
                             speaking = speaking,
-                            voiceAmp = if (listening) voiceAmp else 0f
+                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
                         )
                     }
                 }
 
-                item(key = "status_pill") {
-                    OrbStatusPill(
-                        statusText = statusText,
-                        listening = listening,
-                        thinking = loading,
-                        speaking = speaking,
-                        modifier = Modifier.padding(bottom = 12.dp)
+                item(key = "telemetry_label", contentType = "strip") {
+                    InstrumentLabel(
+                        text = "Telemetry",
+                        accent = CyanGlow,
+                        rightTag = "Live",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp)
                     )
                 }
 
-                item(key = "info_cards") {
+                item(key = "info_cards", contentType = "cards") {
                     InfoCardsRow(batteryPct = batteryPct, weatherText = weatherText, networkLabel = networkLabel, networkSub = networkSub, batteryCharging = batteryCharging, serverOnline = serverOnline)
                 }
 
-                item(key = "quick_cards") {
+                item(key = "quick_cards", contentType = "cards") {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp)) {
                     QuickCardsRow(
                         onMusic = { openMusic() },
                         onStudy = { studyTopic = ""; showStudyDialog = true },
                         onJournal = { showJournal = true }
                     )
+                    }
                 }
 
-                item(key = "features_header") {
+                item(key = "features_header", contentType = "strip") {
                     SectionHeader(
                         title = "Capabilities",
                         badge = "8 tools",
@@ -1478,7 +1555,7 @@ private fun DeeliMainScreen(
                     )
                 }
 
-                item(key = "feature_cards") {
+                item(key = "feature_cards", contentType = "cards") {
                     FeatureCards(
                         onMobile = {
                             if (listening) {
@@ -1534,59 +1611,81 @@ private fun DeeliMainScreen(
                     )
                 }
 
-                item(key = "chat_header") {
-                    SectionHeader(
-                        title = "Conversation",
-                        badge = if (messages.isEmpty()) null else "${messages.size}",
-                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                item(key = "chat_header", contentType = "strip") {
+                    InstrumentLabel(
+                        text = "Transmission Log",
+                        accent = SoftMagenta,
+                        rightTag = if (messages.isEmpty()) "Ready" else "${messages.size} msg",
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
                     )
                 }
 
                 if (messages.isEmpty()) {
-                    item(key = "chat_empty") {
+                    item(key = "chat_empty", contentType = "empty") {
                         EmptyChatCard()
                     }
                 }
 
                 itemsIndexed(
                     items = messages,
-                    key = { index, _ -> "msg_$index" }
+                    key = { index, _ -> "msg_$index" },
+                    contentType = { _, _ -> "message" }
                 ) { _, msg ->
                     MessageBubble(message = msg)
                 }
             }
 
-            // Fixed frosted-glass bottom dock: toggles + glowing mic + glass input + gradient send
+            // Floating frosted quantum-glass control deck: agent strip + toggles
+            // + glowing mic + recessed glass input + gradient send + bottom nav.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF101C3A).copy(alpha = 0.92f),
-                                Color(0xFF070E22).copy(alpha = 0.97f)
-                            )
-                        )
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .quantumGlassPanel(
+                        accent = CyanGlow,
+                        secondaryAccent = VioletGlow,
+                        cornerRadius = 26.dp,
+                        fillAlpha = 0.88f,
+                        borderAlpha = 0.46f,
+                        tickLength = 11.dp
                     )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                CyanGlow.copy(alpha = 0.24f),
-                                Color.Transparent
-                            )
-                        ),
-                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                    )
-                    .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                InstrumentLabel(
+                    text = "Control Deck",
+                    accent = CyanGlow,
+                    rightTag = when {
+                        listening -> "Mic live"
+                        loading -> "Processing"
+                        speaking -> "Voice out"
+                        else -> "Ready"
+                    },
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
                 if (loading || agentActive || AgentControl.running) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .quantumGlassPanel(
+                                accent = AmberWarm,
+                                secondaryAccent = AlertRed,
+                                cornerRadius = 16.dp,
+                                fillAlpha = 0.72f,
+                                borderAlpha = 0.50f,
+                                tickLength = 8.dp
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        InstrumentLabel(
+                            text = "Agent Control",
+                            accent = AmberWarm,
+                            rightTag = if (agentPaused || AgentControl.paused) "Hold" else "Running"
+                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1638,6 +1737,7 @@ private fun DeeliMainScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
 
@@ -1698,20 +1798,17 @@ private fun DeeliMainScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF0A1328).copy(alpha = 0.88f))
-                            .border(
-                                width = 1.dp,
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        CyanGlow.copy(alpha = if (inputText.isNotEmpty()) 0.60f else 0.28f),
-                                        VioletGlow.copy(alpha = 0.26f)
-                                    )
-                                ),
-                                shape = RoundedCornerShape(24.dp)
+                            .heightIn(min = 50.dp)
+                            .quantumGlassPanel(
+                                accent = if (inputText.isNotEmpty()) CyanGlow else VioletGlow,
+                                secondaryAccent = SoftMagenta,
+                                cornerRadius = 20.dp,
+                                fillAlpha = 0.80f,
+                                borderAlpha = if (inputText.isNotEmpty()) 0.62f else 0.34f,
+                                tickLength = 7.dp
                             )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .background(RecessedBg.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 15.dp, vertical = 12.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         if (inputText.isEmpty()) {
@@ -2094,7 +2191,11 @@ private fun DeeliMainScreen(
         )
     }
     if (showOnboarding) {
-        Box(modifier = Modifier.fillMaxSize().background(NavyBg)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(DeepNavyTop, NavyBg, DeepNavyBottom)))
+        ) {
             OnboardingScreen(
                 onDone = { name, assistant ->
                     AppPrefs.putStr(context, "user_name", name)

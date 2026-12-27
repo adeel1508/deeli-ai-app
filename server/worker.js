@@ -22,7 +22,7 @@ export default {
         const hasOpenRouter = !!(env.OPENROUTER_KEYS && env.OPENROUTER_KEYS.split(',').some(k => k.trim()));
         return json({
           ok: true,
-          version: '0.12.0',
+          version: '0.13.0',
           providers: { gemini: hasGemini, groq: hasGroq, openrouter: hasOpenRouter },
           googleLogin: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_ID.trim())
         }, 200, corsHeaders);
