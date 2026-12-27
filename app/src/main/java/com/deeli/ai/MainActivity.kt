@@ -572,30 +572,80 @@ private fun DeeliMainScreen(
         }
     }
 
-    // Continuous watchdog: mic kisi bhi wajah se band ho (doosri app khulna,
-    // recognizer error, jawab ke baad) to khud dobara kholo. Band sirf
-    // "bas/ruko/chup", toggle off ya notification Stop par hota hai.
+    // Continuous sunna ContinuousVoiceService (offline Vosk, foreground
+    // mic service) ka kaam hai — online SpeechRecognizer background me
+    // Android ki pabandi se band ho jata hai, is liye yahan use dobara
+    // kholne ki koshish hi nahi hoti. Service final jumla callback se
+    // deti hai, chahe WhatsApp khula ho.
     LaunchedEffect(continuousMode) {
-        if (continuousMode) {
-            ContinuousVoiceService.start(context)
-            if (OverlayService.canDraw(context)) OverlayService.start(context)
+        if (!continuousMode) return@LaunchedEffect
+        ContinuousVoiceService.onUtterance = { spoken ->
+            scope.launch(Dispatchers.Main) {
+                listening = false
+                statusText = "Thinking..."
+                sendMessage(spoken)
+            }
         }
+        ContinuousVoiceService.onPartialText = { partial ->
+            scope.launch(Dispatchers.Main) {
+                if (continuousMode && !loading && !speaking && partial.isNotBlank()) {
+                    listening = true
+                    statusText = CommandEngine.displayRoman(partial)
+                }
+            }
+        }
+        ContinuousVoiceService.onStopped = {
+            scope.launch(Dispatchers.Main) {
+                continuousMode = false
+                AppPrefs.putBool(context, "continuous_mode", false)
+                listening = false
+                statusText = "Stopped"
+            }
+        }
+        ContinuousVoiceService.onModelMissing = {
+            scope.launch(Dispatchers.Main) {
+                statusText = "Offline model download ho raha hai — continuous ke liye lazmi hai"
+            }
+        }
+        if (!OfflineSpeech.isModelReady(context)) {
+            statusText = "Offline model download ho raha hai (42 MB) — continuous ke liye lazmi hai"
+            OfflineSpeech.ensureModel(context) { pct ->
+                scope.launch(Dispatchers.Main) {
+                    when {
+                        pct in 0..99 -> statusText = "Offline model download: $pct%"
+                        pct == 100 -> {
+                            AppPrefs.putBool(context, "offline_speech", true)
+                            statusText = "Model tayyar — Deeli sun raha hai"
+                            ContinuousVoiceService.start(context)
+                        }
+                        else -> statusText = "Model download nahi hua — internet check karke Continuous dobara on karo"
+                    }
+                }
+            }
+        }
+        ContinuousVoiceService.start(context)
+        if (OverlayService.canDraw(context)) OverlayService.start(context)
+        listening = true
+        statusText = "Deeli sun raha hai — bolo"
         while (continuousMode) {
-            delay(1500L)
+            delay(2000L)
             if (ContinuousVoiceService.stopRequested) {
                 continuousMode = false
                 AppPrefs.putBool(context, "continuous_mode", false)
-                stopListeningInternal()
+                listening = false
                 statusText = "Stopped"
                 break
             }
-            if (!listening && !loading && !speaking && hasRecordAudioPermission(context)) {
-                startListeningHolder[0].invoke()
+            // Service kisi wajah se mar jaye to dobara chalao (app
+            // foreground me ho tab hi FGS start ho sakta hai).
+            if (!ContinuousVoiceService.isRunning && hasRecordAudioPermission(context)) {
+                ContinuousVoiceService.start(context)
             }
         }
     }
 
     suspend fun speakReplyIfEnabled(reply: String) {
+        if (continuousMode) ContinuousVoiceService.paused = true
         val engine = voiceEngine
         if (voiceEnabled && engine != null && reply.isNotBlank()) {
             speaking = true
@@ -628,10 +678,13 @@ private fun DeeliMainScreen(
             }
         }
         if (continuousMode) {
-            val noticeShowing = statusText.startsWith("Mardana awaz")
-            scheduleRestartListening(
-                if (noticeShowing) 3000L else RESTART_AFTER_SPEAK_DELAY_MS
-            )
+            // Awaz khatm: service ko dobara sunne do. Mic service ke
+            // paas hi tha, band kabhi hua hi nahi.
+            ContinuousVoiceService.paused = false
+            listening = true
+            if (!statusText.startsWith("Mardana awaz")) {
+                statusText = "Deeli sun raha hai — bolo"
+            }
         }
     }
 
@@ -692,6 +745,7 @@ private fun DeeliMainScreen(
                 messages.add(ChatMessage(fromUser = false, text = "Yaad kar liya: $fact"))
                 statusText = "Memory saved"
                 persistHistory()
+                if (continuousMode) ContinuousVoiceService.paused = false
                 return
             }
         }
@@ -876,6 +930,15 @@ private fun DeeliMainScreen(
     }
 
     startListeningHolder[0] = startFn@{
+        if (continuousMode) {
+            // Continuous ka mic malik service hai; yahan online/offline
+            // one-shot shuru karna takrao hoga.
+            ContinuousVoiceService.paused = false
+            ContinuousVoiceService.start(context)
+            listening = true
+            statusText = "Deeli sun raha hai — bolo"
+            return@startFn
+        }
         if (!hasRecordAudioPermission(context)) {
             listening = false
             statusText = "Microphone permission is needed."
@@ -1659,11 +1722,24 @@ private fun DeeliMainScreen(
                             if (!enabled) {
                                 cancelRetryJob()
                                 retryCount = 0
+                                listening = false
                                 ContinuousVoiceService.stop(context)
+                                statusText = "Continuous band"
                             } else {
+                                // Mic permission lazmi; model na ho to
+                                // LaunchedEffect download shuru karega.
+                                if (!hasRecordAudioPermission(context)) {
+                                    pendingMicStart = true
+                                    try {
+                                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    } catch (_: Throwable) {}
+                                }
+                                if (!OverlayService.canDraw(context)) {
+                                    showToast("Bubble ke liye 'Display over other apps' ijazat do — Settings se")
+                                }
+                                showToast("Battery: Deeli AI ko Unrestricted rakho, warna phone mic band kar dega")
                                 ContinuousVoiceService.start(context)
                                 if (OverlayService.canDraw(context)) OverlayService.start(context)
-                                if (!listening && !loading) requestOrStartListening()
                             }
                         }
                     )
@@ -1691,7 +1767,15 @@ private fun DeeliMainScreen(
                     GlowingMicButton(
                         listening = listening,
                         onClick = {
-                            if (listening) {
+                            if (continuousMode) {
+                                // Continuous me mic service ka hai: dabane se
+                                // sirf pause/resume, band toggle/Stop se hoga.
+                                ContinuousVoiceService.paused = !ContinuousVoiceService.paused
+                                listening = !ContinuousVoiceService.paused
+                                statusText = if (ContinuousVoiceService.paused)
+                                    "Mic paused — dobara dabao ya 'bas' bolo band karne ko"
+                                else "Deeli sun raha hai — bolo"
+                            } else if (listening) {
                                 stopListeningInternal()
                                 statusText = "Stopped"
                             } else {
