@@ -1410,8 +1410,9 @@ private fun DeeliMainScreen(
         ) {
             // Unified single-page scrollable content: header, orb, status, feature cards, and chat messages
             val density = LocalDensity.current
-            val imeOpen by remember(density) {
-                derivedStateOf { WindowInsets.ime.getBottom(density) > 0 }
+            val imeInsets = WindowInsets.ime
+            val imeOpen by remember(density, imeInsets) {
+                derivedStateOf { imeInsets.getBottom(density) > 0 }
             }
             LazyColumn(
                 state = listState,
