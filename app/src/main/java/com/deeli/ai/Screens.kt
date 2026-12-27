@@ -669,23 +669,11 @@ fun BottomNavBar(
     onSelect: (String) -> Unit,
     onMic: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .quantumGlassPanel(
-                accent = CyanGlow,
-                secondaryAccent = VioletGlow,
-                cornerRadius = 26.dp,
-                fillAlpha = 0.90f,
-                borderAlpha = 0.48f,
-                tickLength = 12.dp
-            )
-    ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 2.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -706,7 +694,7 @@ fun BottomNavBar(
 
             Box(
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(60.dp)
                     .clip(CircleShape)
                     .background(RecessedBg.copy(alpha = 0.72f))
                     .border(
@@ -719,7 +707,7 @@ fun BottomNavBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(52.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
@@ -2298,7 +2286,7 @@ private fun NavItem(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = label.uppercase(),
+            text = label,
             color = tint,
             fontSize = 9.sp,
             fontFamily = FontFamily.Monospace,
