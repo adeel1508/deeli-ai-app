@@ -506,6 +506,7 @@ private fun DeeliMainScreen(
     var offlineSession by remember { mutableStateOf<OfflineSpeech.Session?>(null) }
 
     val startListeningHolder = remember { arrayOf<() -> Unit>({}) }
+    val sendMessageHolder = remember { arrayOf<(String) -> Unit>({}) }
 
     LaunchedEffect(resumeRefreshTrigger) {
         bubbleOn = OverlayService.isRunning
@@ -583,7 +584,7 @@ private fun DeeliMainScreen(
             scope.launch(Dispatchers.Main) {
                 listening = false
                 statusText = "Thinking..."
-                sendMessage(spoken)
+                sendMessageHolder[0].invoke(spoken)
             }
         }
         ContinuousVoiceService.onPartialText = { partial ->
@@ -928,6 +929,8 @@ private fun DeeliMainScreen(
             }
         }
     }
+
+    sendMessageHolder[0] = { spoken -> sendMessage(spoken) }
 
     startListeningHolder[0] = startFn@{
         if (continuousMode) {
