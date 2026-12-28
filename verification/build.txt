@@ -1,0 +1,26 @@
+JDK 17 / Gradle 8.11.1 / SDK 35
+testDebugUnitTest assembleDebug assembleRelease
+BUILD SUCCESSFUL in 51s
+89 actionable tasks: 16 executed, 73 up-to-date
+87750862 app/build/outputs/apk/release/app-release.apk
+bb62bf5e467329aef6784d5cbbff7515b9e8a7f01088ae6b6e09d7e42e54d4b1  app/build/outputs/apk/release/app-release.apk
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: c748b6f8af1edab284f32a890efc2cda4e143236da4f0a6c4662657ba43ab4cf
+Signer #1 certificate SHA-1 digest: 5e73c31c021a7360c5b8cfa1aab24517ac380598
+Signer #1 certificate MD5 digest: 774f4fa7a74aa4344e1b7104df6e915f
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: c82266336bf137fd845d84ce897ea4282c4f3053954e0a9a1af8b3aecbdf82d7
+package: name='com.deeli.ai' versionCode='27' versionName='0.15.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+native-code: 'arm64-v8a' 'armeabi-v7a'
+Local debug certificate only. Device execution not tested.

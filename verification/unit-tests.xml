@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.deeli.ai.OfflineTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-28T10:17:51" time="0.303">
+  <properties/>
+  <testcase name="volume" classname="com.deeli.ai.OfflineTest" time="0.083"/>
+  <testcase name="urduCommands" classname="com.deeli.ai.OfflineTest" time="0.098"/>
+  <testcase name="injectionGuard" classname="com.deeli.ai.OfflineTest" time="0.002"/>
+  <testcase name="romanCommands" classname="com.deeli.ai.OfflineTest" time="0.027"/>
+  <testcase name="spokenMath" classname="com.deeli.ai.OfflineTest" time="0.024"/>
+  <testcase name="modelFacts" classname="com.deeli.ai.OfflineTest" time="0.067"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

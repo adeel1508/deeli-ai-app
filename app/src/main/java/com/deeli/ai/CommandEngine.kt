@@ -55,6 +55,7 @@ object CommandEngine {
 
 
     private val URDU_TO_ROMAN: Map<String, String> = mapOf(
+        "السلام علیکم" to "assalam alaikum", "سلام" to "salam", "یاد رکھو" to "yaad rakho", "وقت" to "time", "بیٹری" to "battery", "دیکھو" to "dekho", "اسکرین" to "screen", "چپ" to "chup", "والیوم" to "volume", "تاریخ" to "tareekh", "نوٹیفکیشن" to "notifications", "کتنا" to "kitna", "بتاؤ" to "batao", "مدد" to "help", "رپورٹ" to "report", "فون کی حالت" to "phone ki halat", "کتنے" to "kitne",
         "واٹس ایپ" to "whatsapp", "یوٹیوب" to "youtube", "فیس بک" to "facebook",
         "انسٹاگرام" to "instagram", "ٹک ٹاک" to "tiktok", "وائی فائی" to "wifi",
         "اوپن" to "open", "کھولو" to "kholo", "کھول" to "khol", "چلاؤ" to "chalao",
@@ -89,6 +90,9 @@ object CommandEngine {
         "गाना" to "gana", "म्यूजिक" to "music", "क्या" to "kya", "है" to "hai",
         "कितना" to "kitna", "कितनी" to "kitni", "बजे" to "baje", "मिनट" to "minute",
         "घंटे" to "ghante", "सुबह" to "subah", "शाम" to "shaam", "रात" to "raat",
+        "अट्ठारह" to "18", "गुना" to "x", "वॉट्सऐप खुला" to "whatsapp kholo", "वॉट्सऐप" to "whatsapp", "बैठी कितनी है" to "battery kitni hai", "अस्सलामुअलैकुम" to "assalam alaikum", "अस्सलाम अलैकुम" to "assalam alaikum", "अस्सलामु अलैकुम" to "assalam alaikum","सलाम वालेकुम" to "salam alaikum",
+        "स्क्रीन" to "screen", "देखो" to "dekho", "खोल दो" to "khol do", "गुणा" to "x", "अठारह" to "18", "चालीस" to "40", "पचास" to "50", "वॉल्यूम" to "volume", "हालत" to "halat", "रिपोर्ट" to "report", "वापस" to "wapas", "जाओ" to "jao", "ब्लूटूथ" to "bluetooth", "वाई फाई" to "wifi", "अस्सलाम वालेकुम" to "assalam alaikum",
+        "चुप" to "chup", "सलाम" to "salam", "अस्सलाम" to "assalam", "अलैकुम" to "alaikum", "वाट्स एप" to "whatsapp", "व्हाट्स एप" to "whatsapp",
         "हे" to "hey", "डेली" to "deeli", "दीली" to "deeli", "बस" to "bas",
         "रुको" to "ruko", "याद" to "yaad", "रखो" to "rakho", "नाम" to "naam",
         "तुम्हारा" to "tumhara", "मेरा" to "mera", "कौन" to "kaun", "हो" to "ho",
@@ -239,8 +243,7 @@ object CommandEngine {
             handleEmailDraft(context, trimmed, text)?.let { return it }
 
             // 12. Screen sirf kehne par (JarvisGuard ijazat + private check)
-            if (JarvisGuard.isScreenLookCommand(text) ||
-                containsAny(text, "kya likha hai")
+            if (JarvisGuard.isScreenLookCommand(text)
             ) {
                 return handleReadScreen(context)
             }
@@ -274,8 +277,7 @@ object CommandEngine {
             ) {
                 return Result(
                     true,
-                    "Maazrat, awaz banane wala server limit par tha is liye awaz nahi aayi. " +
-                        "Main dobara koshish kar raha hoon, ab awaz aani chahiye."
+                    "Settings me offline voice check karein."
                 )
             }
 
@@ -422,10 +424,6 @@ object CommandEngine {
     }
 
     private fun handleReadScreen(context: Context): Result {
-        // Tasveer upload nahi hoti; on-device text snapshot sirf ijazat
-        // on ho aur private/excluded app na ho tab milta hai. Asal
-        // samjhaya hua jawab MainActivity AI se leta hai jab snapshot
-        // mile; yahan local rasta sirf text deta hai.
         return when (val snap = JarvisGuard.screenSnapshot(context)) {
             is JarvisGuard.ScreenLook.Blocked -> Result(true, snap.message)
             is JarvisGuard.ScreenLook.Ok -> Result(true, snap.text.take(900))
@@ -548,9 +546,7 @@ object CommandEngine {
                 } catch (_: Throwable) {
                     query
                 }
-                if (!JarvisGuard.isAppAllowed(context, matchedPackage) &&
-                    !JarvisGuard.isAppAllowed(context, labelForGuard) &&
-                    !JarvisGuard.isAppAllowed(context, query)
+                if (!JarvisGuard.isAppAllowed(context, matchedPackage)
                 ) {
                     return Result(true, JarvisGuard.allowlistBlockMessage(labelForGuard))
                 }
@@ -663,18 +659,12 @@ object CommandEngine {
             }
 
             if (!resolvedNumber.isNullOrEmpty()) {
-                val hasCallPerm = context.checkSelfPermission(Manifest.permission.CALL_PHONE) ==
-                    PackageManager.PERMISSION_GRANTED
-                val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                val action = Intent.ACTION_DIAL
                 val intent = Intent(action, Uri.parse("tel:$resolvedNumber")).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                if (hasCallPerm) {
-                    Result(true, "$resolvedNumber ko call mila raha hoon.")
-                } else {
-                    Result(true, "Dialer khol diya hai: $resolvedNumber")
-                }
+                Result(true, "Dialer khol diya hai: $resolvedNumber")
             } else {
                 val dialIntent = Intent(Intent.ACTION_DIAL).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1036,7 +1026,7 @@ object CommandEngine {
             val mapped = AppPrefs.phrases(context)[lower]
             if (!mapped.isNullOrBlank()) {
                 val sub = tryLocalCommandInternal(context, mapped, depth + 1)
-                return if (sub.handled) sub else Result(true, "Mapped command chala diya: $mapped")
+                return if (sub.handled) sub else Result(true, "Is phrase ka command samajh nahi aaya.")
             }
         }
         return null
@@ -1240,7 +1230,7 @@ object CommandEngine {
         return Result(true, "$city me abhi ${fmt.format(Date())} hai.")
     }
 
-    private fun handleUnitConversion(text: String): Result? {
+    internal fun handleUnitConversion(text: String): Result? {
         val regex = Regex(
             """(-?\d+(?:\.\d+)?)\s*(km|kilometers?|miles?|mi|kg|kilograms?|pounds?|lbs?|celsius|°c|fahrenheit|°f|liters?|litres?|gallons?|gal|c|f|l)\s+(?:to|in|me|into|ko)\s+(km|kilometers?|miles?|mi|kg|kilograms?|pounds?|lbs?|celsius|°c|fahrenheit|°f|liters?|litres?|gallons?|gal|c|f|l)\b""",
             RegexOption.IGNORE_CASE
@@ -1280,7 +1270,7 @@ object CommandEngine {
         return Result(true, "$inVal $nf = $outVal $nt.")
     }
 
-    private fun handleCalculator(text: String): Result? {
+    internal fun handleCalculator(text: String): Result? {
         val cleaned = text
             .replace(Regex("""^(?:calculate|calc|hisab|kitna hota hai|what is|solve)\s*"""), "")
             .replace("×", "*")

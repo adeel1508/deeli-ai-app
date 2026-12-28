@@ -1,0 +1,18 @@
+en silence: {
+  "text" : ""
+}
+hi silence: {
+  "text" : ""
+}
+pratham init ms 1475
+pratham व अलैकुम सलाम, अदील। 565 ms for 1.52 s वालेकुम सलाम अधीन
+pratham वॉट्सऐप खोलो 308 ms for 1.09 s वॉट्सऐप खुला
+pratham बैटरी कितनी है 316 ms for 1.16 s बैटरी कितनी है
+pratham अठारह गुणा चार 413 ms for 1.47 s अट्ठारह गुना चार
+pratham बस 92 ms for 0.34 s बस
+priyamvada init ms 1432
+priyamvada व अलैकुम सलाम, अदील। 657 ms for 2.07 s आलेख को सलाम अधीन
+priyamvada वॉट्सऐप खोलो 353 ms for 1.4 s से आप खोलो
+priyamvada बैटरी कितनी है 424 ms for 1.4 s बैठी कितनी है
+priyamvada अठारह गुणा चार 503 ms for 1.63 s अट्ठारह गुना अच्छा
+priyamvada बस 82 ms for 0.29 s 

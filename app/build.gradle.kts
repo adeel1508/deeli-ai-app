@@ -12,11 +12,11 @@ android {
 
     defaultConfig {
         applicationId = "com.deeli.ai"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk { abiFilters += listOf("arm64-v8a") }
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.14.0"
+        versionCode = 27
+        versionName = "0.15.0"
     }
 
     signingConfigs {
@@ -35,7 +35,8 @@ android {
         debug {
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // Stable release key jab env mile (CI secrets); warna debug fallback taake local build na toote.
             signingConfig = if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
@@ -69,6 +70,11 @@ kotlin {
 }
 
 dependencies {
+    implementation(files("libs/sherpa.aar"))
+    implementation("com.google.mediapipe:tasks-genai:0.10.24")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    testImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -80,10 +86,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // One-tap Google sign-in (Credential Manager)
-    implementation("androidx.credentials:credentials:1.3.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     // Offline speech (Vosk) — model pehli dafa app ke andar download hota hai
     implementation("com.alphacephei:vosk-android:0.3.75@aar")

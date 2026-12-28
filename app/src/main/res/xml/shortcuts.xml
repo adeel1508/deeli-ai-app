@@ -7,7 +7,6 @@
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="com.deeli.ai"
             android:targetClass="com.deeli.ai.MainActivity">
-            <extra android:name="start_listening" android:value="true" />
         </intent>
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
