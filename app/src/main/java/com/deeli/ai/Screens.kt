@@ -1366,7 +1366,11 @@ fun SettingsHubDialog(
     var agentPreview by remember { mutableStateOf(AppPrefs.bool(ctx, "agent_preview", false)) }
     var excludedApps by remember { mutableStateOf(AppPrefs.str(ctx, "excluded_apps", "")) }
     var temporaryChat by remember { mutableStateOf(AppPrefs.bool(ctx, "temporary_chat", false)) }
-    var screenshotSharing by remember { mutableStateOf(AppPrefs.bool(ctx, "screenshot_sharing", false)) }
+    var screenshotSharing by remember { mutableStateOf(JarvisGuard.screenLookEnabled(ctx)) }
+    var allowlistEnabled by remember { mutableStateOf(AppPrefs.bool(ctx, "allowlist_enabled", false)) }
+    var allowedApps by remember { mutableStateOf(AppPrefs.str(ctx, "allowed_apps", "")) }
+    var selfCheckResults by remember { mutableStateOf<List<JarvisGuard.CheckResult>>(emptyList()) }
+    var selfCheckRunning by remember { mutableStateOf(false) }
     var customBaseUrl by remember {
         mutableStateOf(AppPrefs.str(ctx, "custom_base_url", AiProviders.DEFAULT_CUSTOM_BASE_URL))
     }
@@ -1654,14 +1658,66 @@ fun SettingsHubDialog(
                     }
                 )
                 SettingsSwitchRow(
-                    title = "Screenshot sharing (opt-in)",
-                    subtitle = "Default band. Android 14+ par support; alag ijazat zaroori",
+                    title = "Screen sirf kehne par dekho",
+                    subtitle = "Default band. \"Screen dekho\" bolne par hi on-device text snapshot AI ko jayega, tasveer upload nahi hoti. Private/bank apps par band rahega.",
                     checked = screenshotSharing,
                     onCheckedChange = {
                         screenshotSharing = it
+                        AppPrefs.putBool(ctx, "screen_look_enabled", it)
                         AppPrefs.putBool(ctx, "screenshot_sharing", it)
                     }
                 )
+                SettingsSwitchRow(
+                    title = "Allowed apps only (allowlist)",
+                    subtitle = "On ho to agent sirf neeche likhi apps kholega/chalayega. Delete/rename/move/uninstall hamesha band hai.",
+                    checked = allowlistEnabled,
+                    onCheckedChange = {
+                        allowlistEnabled = it
+                        AppPrefs.putBool(ctx, "allowlist_enabled", it)
+                    }
+                )
+                OutlinedTextField(
+                    value = allowedApps,
+                    onValueChange = {
+                        allowedApps = it
+                        AppPrefs.putStr(ctx, "allowed_apps", it)
+                    },
+                    label = { Text("Allowed apps (comma separated)") },
+                    placeholder = { Text("WhatsApp, YouTube, Chrome, Calculator", color = TextMuted) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = deeliFieldColors()
+                )
+                SettingsRow(
+                    title = if (selfCheckRunning) "Self Check chal raha hai..." else "Self Check",
+                    subtitle = "Mic, speaker, server, API, accessibility, overlay, battery, offline model — asal test se PASS/FAIL",
+                    onClick = {
+                        if (!selfCheckRunning) {
+                            selfCheckRunning = true
+                            settingsScope.launch {
+                                val results = try {
+                                    JarvisGuard.selfCheck(ctx)
+                                } catch (_: Throwable) {
+                                    emptyList()
+                                }
+                                withContext(Dispatchers.Main) {
+                                    selfCheckResults = results
+                                    selfCheckRunning = false
+                                }
+                            }
+                        }
+                    }
+                )
+                selfCheckResults.forEach { result ->
+                    Text(
+                        text = (if (result.pass) "PASS" else "FAIL") + "  " + result.name + " — " + result.detail,
+                        color = if (result.pass) IceCyan else Color(0xFFFF8A80),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                    )
+                }
                 OutlinedTextField(
                     value = customBaseUrl,
                     onValueChange = {

@@ -117,6 +117,11 @@ object AgentLoop {
         if (cleanGoal.isEmpty()) {
             return "Koi goal nahi diya gaya. Barah-e-karam dobara batayein."
         }
+        if (JarvisGuard.isDangerousGoal(cleanGoal)) {
+            val msg = "Delete, rename, move ya uninstall wala kaam agent nahi karta — hifazat ke liye band hai."
+            safeStatus(onStatus, msg)
+            return msg
+        }
         if (!AppPrefs.bool(context, "agent_mode", true)) {
             val msg = "Agent mode band hai. Settings > Agent / Screen Control me ja kar Agent mode on karein."
             safeStatus(onStatus, msg)
@@ -187,6 +192,16 @@ object AgentLoop {
                 val blockedMatch = findExcludedMatch(context, currentPkg, excludedList)
                 if (blockedMatch != null) {
                     val msg = "Excluded app '$blockedMatch' khuli hai. Hifazat ke liye agent rok diya gaya."
+                    AgentControl.record(msg)
+                    safeStatus(onStatus, msg)
+                    return withReceipt(msg)
+                }
+
+                if (currentPkg.isNotBlank() &&
+                    currentPkg != context.packageName &&
+                    !JarvisGuard.isAppAllowed(context, currentPkg)
+                ) {
+                    val msg = JarvisGuard.allowlistBlockMessage(currentPkg)
                     AgentControl.record(msg)
                     safeStatus(onStatus, msg)
                     return withReceipt(msg)
@@ -368,7 +383,14 @@ object AgentLoop {
                         } else {
                             ""
                         }
-                        if (isSensitiveTarget(parsed.target) || isSensitiveTarget(indexedLine)) {
+                        val dangerousClick = JarvisGuard.isDangerousLabel(parsed.target) ||
+                            JarvisGuard.isDangerousLabel(indexedLine)
+                        if (dangerousClick) {
+                            val warnMsg = "Delete/uninstall wala button dabana mana hai. Agla rasta dekh raha hoon."
+                            safeStatus(onStatus, warnMsg)
+                            history.add("Step $step: blocked dangerous click '${parsed.target}'")
+                            AgentControl.record("Step $step: dangerous click blocked")
+                        } else if (isSensitiveTarget(parsed.target) || isSensitiveTarget(indexedLine)) {
                             val label = parsed.target.ifBlank { indexedLine.ifBlank { "index ${parsed.index}" } }
                             val confirmMsg = "Ye payment ya order se mutaliq button lag raha hai: \"$label\". Kya main is par ${parsed.action} karoon?"
                             safeStatus(onStatus, "Aap ki tasdeeq ka intezar hai...")
@@ -382,7 +404,9 @@ object AgentLoop {
                             history.add("Step $step: safety confirmation approved for '$label'")
                         }
 
-                        if (parsed.index < 0 && parsed.target.isBlank()) {
+                        if (dangerousClick) {
+                            // Upar roka gaya — click bilkul nahi chalega.
+                        } else if (parsed.index < 0 && parsed.target.isBlank()) {
                             history.add("Step $step: ${parsed.action} skipped (no target or index)")
                             AgentControl.record("Step $step: ${parsed.action} skipped")
                         } else {
@@ -526,7 +550,12 @@ object AgentLoop {
 
                     "open_app" -> {
                         val appName = parsed.target.trim()
-                        if (appName.isEmpty()) {
+                        if (appName.isNotEmpty() && !JarvisGuard.isAppAllowed(context, appName)) {
+                            val msg = JarvisGuard.allowlistBlockMessage(appName)
+                            safeStatus(onStatus, msg)
+                            history.add("Step $step: open_app '$appName' allowlist se roka gaya")
+                            AgentControl.record("Step $step: open_app allowlist blocked")
+                        } else if (appName.isEmpty()) {
                             history.add("Step $step: open_app skipped (empty target)")
                         } else {
                             val result = try {

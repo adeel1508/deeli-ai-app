@@ -238,19 +238,16 @@ object CommandEngine {
             // 0c. Local email draft (never sends)
             handleEmailDraft(context, trimmed, text)?.let { return it }
 
-            // 12. Screen read
-            if (containsAny(
-                    text,
-                    "screen parho", "screen parh", "screen read", "read screen",
-                    "screen par kya hai", "screen batao", "kya likha hai", "سکرین پڑھو"
-                )
+            // 12. Screen sirf kehne par (JarvisGuard ijazat + private check)
+            if (JarvisGuard.isScreenLookCommand(text) ||
+                containsAny(text, "kya likha hai")
             ) {
-                return handleReadScreen()
+                return handleReadScreen(context)
             }
 
             // 4. Agent commands (WhatsApp message, form fill, order, click on screen)
             if (isAgentCommand(text)) {
-                return handleAgentCommand(trimmed)
+                return handleAgentCommand(context, trimmed)
             }
 
             // 11. Global navigation (home / back / recents)
@@ -398,7 +395,13 @@ object CommandEngine {
         )
     }
 
-    private fun handleAgentCommand(rawText: String): Result {
+    private fun handleAgentCommand(context: Context, rawText: String): Result {
+        if (JarvisGuard.isDangerousGoal(rawText)) {
+            return Result(
+                true,
+                "Delete, rename, move ya uninstall wala kaam main nahi karta — ye hifazat ke liye band hai. Ye kaam khud kar lo, baqi me madad kar dunga."
+            )
+        }
         return try {
             if (DeeliAccessibilityService.isRunning()) {
                 Result(
@@ -418,21 +421,14 @@ object CommandEngine {
         }
     }
 
-    private fun handleReadScreen(): Result {
-        return try {
-            val service = DeeliAccessibilityService.instance
-            if (!DeeliAccessibilityService.isRunning() || service == null) {
-                return Result(true, "Screen parhne ke liye Settings mein Accessibility Service on karein.")
-            }
-            val dumped: String? = service.dumpScreen()
-            val cleaned = dumped.orEmpty().trim().take(600)
-            if (cleaned.isEmpty()) {
-                Result(true, "Screen par koi text nahi mila.")
-            } else {
-                Result(true, cleaned)
-            }
-        } catch (_: Throwable) {
-            Result(true, "Screen parhne mein masla aya.")
+    private fun handleReadScreen(context: Context): Result {
+        // Tasveer upload nahi hoti; on-device text snapshot sirf ijazat
+        // on ho aur private/excluded app na ho tab milta hai. Asal
+        // samjhaya hua jawab MainActivity AI se leta hai jab snapshot
+        // mile; yahan local rasta sirf text deta hai.
+        return when (val snap = JarvisGuard.screenSnapshot(context)) {
+            is JarvisGuard.ScreenLook.Blocked -> Result(true, snap.message)
+            is JarvisGuard.ScreenLook.Ok -> Result(true, snap.text.take(900))
         }
     }
 
@@ -547,6 +543,17 @@ object CommandEngine {
             }
 
             if (matchedPackage != null) {
+                val labelForGuard = try {
+                    pm.getApplicationLabel(pm.getApplicationInfo(matchedPackage, 0)).toString()
+                } catch (_: Throwable) {
+                    query
+                }
+                if (!JarvisGuard.isAppAllowed(context, matchedPackage) &&
+                    !JarvisGuard.isAppAllowed(context, labelForGuard) &&
+                    !JarvisGuard.isAppAllowed(context, query)
+                ) {
+                    return Result(true, JarvisGuard.allowlistBlockMessage(labelForGuard))
+                }
                 val launchIntent = pm.getLaunchIntentForPackage(matchedPackage)
                 if (launchIntent != null) {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

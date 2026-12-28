@@ -46,6 +46,9 @@ class ContinuousVoiceService : Service() {
         @Volatile var onPartialText: ((String) -> Unit)? = null
         @Volatile var onStopped: (() -> Unit)? = null
         @Volatile var onModelMissing: (() -> Unit)? = null
+        // Barge-in: Deeli bol raha ho aur user beech me bole to ye
+        // callback activity ko awaz rokne ko kehta hai.
+        @Volatile var onBargeIn: (() -> Unit)? = null
 
         const val ACTION_STOP = "com.deeli.ai.CONTINUOUS_STOP"
         private const val CHANNEL_ID = "continuous_voice"
@@ -171,13 +174,32 @@ class ContinuousVoiceService : Service() {
                     sleepQuiet(1000)
                     continue
                 }
-                record = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    maxOf(minBuffer, SAMPLE_RATE) // ~0.5s buffer, kam dropout
-                )
+                // VOICE_COMMUNICATION se phone ka echo cancellation milta
+                // hai, taake Deeli apni awaz sun kar khud barge-in na kare.
+                record = try {
+                    AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minBuffer, SAMPLE_RATE)
+                    ).takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+                        ?: AudioRecord(
+                            MediaRecorder.AudioSource.MIC,
+                            SAMPLE_RATE,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                            maxOf(minBuffer, SAMPLE_RATE)
+                        )
+                } catch (_: Throwable) {
+                    AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minBuffer, SAMPLE_RATE)
+                    )
+                }
                 if (record.state != AudioRecord.STATE_INITIALIZED) {
                     sleepQuiet(1000)
                     continue
@@ -191,16 +213,61 @@ class ContinuousVoiceService : Service() {
                 var lastPartial = ""
                 var lastPartialAt = System.currentTimeMillis()
                 var lastSpeechAt = System.currentTimeMillis()
+                // Barge-in state: paused (Deeli bol raha hai) ke doran
+                // user ki awaz ki energy naapo. Echo guard: pehle 700ms
+                // ignore, phir apni awaz ka baseline banao, us se wazeh
+                // zyada zor ki awaz lagataar 3 frames aaye to barge-in.
+                var pausedSince = 0L
+                var echoBaseline = 0.0
+                var loudFrames = 0
 
                 while (running && !stopRequested) {
                     if (paused) {
-                        // Jawab/awaz ke doran frames phenk do, mic khula rakho.
-                        try { record.read(buffer, 0, buffer.size) } catch (_: Throwable) {}
+                        val readPaused = try {
+                            record.read(buffer, 0, buffer.size)
+                        } catch (_: Throwable) {
+                            0
+                        }
                         lastPartial = ""
                         try { recognizer.reset() } catch (_: Throwable) {}
-                        sleepQuiet(60)
+                        val nowPaused = System.currentTimeMillis()
+                        if (pausedSince == 0L) {
+                            pausedSince = nowPaused
+                            echoBaseline = 0.0
+                            loudFrames = 0
+                        }
+                        if (readPaused > 0 && nowPaused - pausedSince > 700L) {
+                            var sum = 0.0
+                            for (i in 0 until readPaused) {
+                                val v = buffer[i].toDouble()
+                                sum += v * v
+                            }
+                            val rms = kotlin.math.sqrt(sum / readPaused)
+                            if (echoBaseline == 0.0) {
+                                echoBaseline = rms
+                            } else if (rms > maxOf(4500.0, echoBaseline * 2.2)) {
+                                loudFrames++
+                                if (loudFrames >= 3) {
+                                    // User beech me bola: awaz roko, sunna shuru.
+                                    loudFrames = 0
+                                    pausedSince = 0L
+                                    paused = false
+                                    mainHandler.post {
+                                        try { onBargeIn?.invoke() } catch (_: Throwable) {}
+                                    }
+                                }
+                            } else {
+                                loudFrames = 0
+                                // Baseline aahista update, taake lambi awaz
+                                // me echo barhne par khud trigger na ho.
+                                echoBaseline = echoBaseline * 0.9 + rms * 0.1
+                            }
+                        }
+                        sleepQuiet(30)
                         continue
                     }
+                    pausedSince = 0L
+                    loudFrames = 0
                     val read = try {
                         record.read(buffer, 0, buffer.size)
                     } catch (_: Throwable) {

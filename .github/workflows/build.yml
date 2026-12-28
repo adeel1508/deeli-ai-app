@@ -52,13 +52,13 @@ jobs:
           name: deeli-ai-release-apk
           path: app/build/outputs/apk/release/app-release.apk
 
-      - name: Publish APK to GitHub Release v0.13.4
+      - name: Publish APK to GitHub Release v0.14.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.13.4.apk
-          if gh release view v0.13.4 >/dev/null 2>&1; then
-            gh release upload v0.13.4 Deeli-AI-v0.13.4.apk --clobber
+          cp app/build/outputs/apk/release/app-release.apk Deeli-AI-v0.14.0.apk
+          if gh release view v0.14.0 >/dev/null 2>&1; then
+            gh release upload v0.14.0 Deeli-AI-v0.14.0.apk --clobber
           else
-            gh release create v0.13.4 Deeli-AI-v0.13.4.apk --title "Deeli AI v0.13.4" --notes "Deeli AI v0.13.4 - Continuous mode mic fix: offline Vosk foreground mic service owns the mic so listening survives leaving the app (WhatsApp etc.), wake service no longer conflicts, model auto-download check, stop only on bas/ruko/chup or Stop."
+            gh release create v0.14.0 Deeli-AI-v0.14.0.apk --title "Deeli AI v0.14.0" --notes "Deeli AI v0.14.0 - Jarvis features: barge-in (beech me bolo, awaz ruk kar sunna, echo guard), allowlist apps + delete/rename/move hamesha band, screen sirf kehne par on-device text snapshot (tasveer upload nahi), Self Check checklist, Hey Deeli / Bye Deeli wake-sleep (sleep me API zero). Continuous offline mic, Quantum Orb layout, realistic male voice barqarar."
           fi
