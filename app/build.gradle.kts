@@ -37,7 +37,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Stable release key jab env mile (CI secrets); warna debug fallback taake local build na toote.
             signingConfig = if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
                 signingConfigs.getByName("release")

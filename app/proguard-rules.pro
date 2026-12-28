@@ -1,0 +1,9 @@
+-dontwarn com.gemalto.jp2.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.apache.commons.**
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class org.vosk.** { *; }
+-keep class com.google.mediapipe.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class org.apache.commons.compress.** { *; }
+-keep class com.tom_roush.pdfbox.** { *; }
