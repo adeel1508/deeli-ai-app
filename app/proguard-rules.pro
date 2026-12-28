@@ -7,3 +7,11 @@
 -keep class com.sun.jna.** { *; }
 -keep class org.apache.commons.compress.** { *; }
 -keep class com.tom_roush.pdfbox.** { *; }
+-dontwarn com.google.auto.value.**
+-dontwarn com.google.mediapipe.framework.**
+-dontwarn com.google.protobuf.**
+-dontwarn java.awt.**
+-dontwarn javax.**
+-dontwarn org.checkerframework.**
+-dontwarn com.google.errorprone.**
+-dontwarn com.google.j2objc.**
