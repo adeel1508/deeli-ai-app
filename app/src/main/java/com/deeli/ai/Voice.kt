@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 object Voice {
+    private val cache=android.util.LruCache<String,GeneratedAudio>(8)
     private val lock=Mutex()
     private var engine:OfflineTts?=null
     private var loaded:Pack?=null
@@ -48,7 +49,11 @@ object Voice {
                     ensureActive()
                     val line=chunk.joinToString(" ").trim().take(140)
                     if(line.isBlank())continue
-                    val audio=engine!!.generate(phonetics(line),0,1f)
+                    val speed=if(c.flag(if(pack==Pack.Male)"quickMale" else "quickFemale"))1.15f else 1f
+                    val key=pack.name+"|"+speed+"|"+line
+                    val audio=cache.get(key)?:engine!!.generate(phonetics(line),0,speed).also{
+                        if(it.samples.size in 1..90000 && line.length<=54)cache.put(key,it)
+                    }
                     ensureActive()
                     val pcm=audio.samples
                     check(pcm.isNotEmpty()){"Empty synthesis"}
@@ -60,13 +65,24 @@ object Voice {
                         echo=line.lowercase()
                         speaking=true
                         track.play()
-                        if(first<0)first=SystemClock.elapsedRealtime()-start
+                        if(first<0){
+                            first=SystemClock.elapsedRealtime()-start
+                            Lab.audioMs=first
+                            if(Lab.lastSpeechEnd>0)Lab.speechMs=SystemClock.elapsedRealtime()-Lab.lastSpeechEnd
+                        }
                         withTimeout(2000L+pcm.size*1000L/audio.sampleRate){
-                            while(track.playbackHeadPosition<pcm.size)delay(24)
+                            while(track.playbackHeadPosition<pcm.size){
+                                if(Lab.mode==""){
+                                    val offset=track.playbackHeadPosition.coerceIn(0,pcm.lastIndex)
+                                    Lab.level=(kotlin.math.abs(pcm[offset])*5).coerceAtMost(1f)
+                                }
+                                delay(30)
+                            }
                         }
                     }finally{
                         quietUntil=SystemClock.elapsedRealtime()+250
                         speaking=false
+                        Lab.level=0f
                         track.release()
                     }
                 }

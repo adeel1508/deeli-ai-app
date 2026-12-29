@@ -12,6 +12,8 @@ import java.util.zip.ZipInputStream
 
 private const val voices = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-"
 enum class Pack(val title:String,val url:String,val bytes:Long,val hash:String) {
+    Print("OCR · English","https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata",4113088,"7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"),
+    Urdu("OCR · Urdu","https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/urd.traineddata",1398718,"62e8250ce2a994106e313a82e26a516a39e2cf159d0ce3c5b5008387fd0d555f"),
     English("Vosk English 0.15","https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",41205931,"30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498"),
     Ear("Vosk Hindi 0.22","https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip",44458845,"7c50a10866889f0ac21d912c20537a055a597ed09fc1d3e5bcd798f9f0017e48"),
     Male("Pratham · male",voices+"pratham-medium-int8.tar.bz2",20987965,"20f568c56207c13b9a0d9478aec8b7d1449122e618aeebc7211f6abc942b58b7"),
@@ -21,9 +23,9 @@ enum class Pack(val title:String,val url:String,val bytes:Long,val hash:String) 
     var status by mutableStateOf("")
     var active by mutableStateOf(false)
     @Volatile private var pause=false
-    fun path(c:Context)=File(c.filesDir,if(this==Mind)"qwen.task" else if(this==Ear)"vosk-model-small-hi-0.22" else name)
+    fun path(c:Context)=File(c.filesDir,if(this==Print||this==Urdu)"tessdata/"+url.substringAfterLast('/') else if(this==Mind)"qwen.task" else if(this==Ear)"vosk-model-small-hi-0.22" else name)
     fun ready(c:Context)=when(this){
-        Mind-> path(c).length()==bytes
+        Print,Urdu,Mind-> path(c).length()==bytes
         English,Ear->path(c).resolve("am/final.mdl").isFile && path(c).resolve("graph/HCLr.fst").isFile
         else->path(c).resolve("tokens.txt").isFile
     }
@@ -106,7 +108,7 @@ enum class Pack(val title:String,val url:String,val bytes:Long,val hash:String) 
             while(true){checkpoint();val n=src.read(b);if(n<0)break;digest.update(b,0,n)}
         }
         if(digest.digest().joinToString(""){"%02x".format(it)}!=hash){tmp.delete();error("Checksum failed · retry")}
-        if(this==Mind)check(tmp.renameTo(dir))
+        if(this==Mind||this==Print||this==Urdu){dir.parentFile!!.mkdirs();check(tmp.renameTo(dir))}
         else {
             status="Installing"
             val staging=File(c.filesDir,"$name.stage")

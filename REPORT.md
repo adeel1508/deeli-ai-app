@@ -1,54 +1,78 @@
-# Engineering report • 0.15.0
+# Deeli AI 0.16.0 • Engineering and QA
 
-## What changed
+## Release decision
 
-The 0.14.0 archive contained provider clients, a worker server, cloud speech, account login, encrypted provider settings, an Android recognizer path and separate microphone services. This rebuild removes those clients, endpoints, login UI, service paths and credential writers. It retains the Android application ID, the keystore workflow, launcher artwork, the local command parser and compatible preference formats. The test APK uses the local fallback certificate. The owner's production certificate was unavailable here.
+This is an engineering test build. Physical acceptance remains open. No itel P55 appeared in ADB and this host has no KVM. No real airplane-mode recording, WhatsApp session, 60 fps result, speaker judgment, target-phone latency or stable-certificate update is claimed. The test signer is not the owner's production key. The package name, app name, data keys and GitHub signing variables are preserved. Version code 28 replaces 27. Use the same GitHub signing identity for an actual update.
 
-- **MainActivity and Controls** implement the Compose interface, drawer, animated Canvas orbitals, instrument cards, overlay guidance and sensor panel. The phone supplies battery, active transport, temperature, available RAM, light, tilt and magnetic heading when supported. The weather tile explicitly fetches Lahore temperature from Open-Meteo. Network indicates the transport, not verified Internet connectivity.
-- **Migration and Memory** retain deeli_prefs, including names, memories, notes, skills, phrases, instructions and app lists. The migration removes account credentials and obsolete endpoint settings. Encrypted legacy history and reminder records remain stored separately, inaccessible in the new UI. New sessions keep 20 turns in memory. Old cloud voice choices and appearance do not carry over. App-private notes and imported text are not additionally encrypted.
-- **Models** handles local file selection, explicit HTTPS downloads, free space, partial files, HTTP Range, SHA-256 verification and staged extraction. Hosts that ignore Range restart the download. Pause during extraction restarts extraction. Keep Deeli open. Model weights are never fetched during conversation.
-- **Listening** uses one non-sticky Android microphone foreground service and a serialized recorder. One-shot stops when leaving. Continuous starts from its button and uses a notification plus optional movable overlay. The wake gate is opt-in inside Continuous. With the gate off, anyone within range can issue commands. There is no speaker identification. Stop ends a session. The 740 ms silence heuristic, Vosk endpoints, 3-second stalled-read check, 3-minute recycling and bounded retry limit are code settings. They are not guarantees of response time or permanent uptime. Playback uses acoustic echo cancellation where available, a sustained energy threshold and a text echo check. Noise, speaker feedback and initial clipped words can defeat interruption. Use the Stop control when needed.
-- **CommandEngine, Controls and Brain** route local commands before model inference. Controls include exact percentage sliders, system panels, media and global navigation. Close means return Home. Android prevents unrestricted app termination, radios, locked-screen control and some background launches. Calls open the dialer. Messages require manual sending. Skills are stored instructions available for search. Phrases map to local commands. New reminders use Android inexact notifications. Weather, explicit map requests and handoff to other apps may use connectivity.
-- **Brain and Library** rank local passages by keyword overlap. Scan supports a single text file or searchable PDF, capped at 12 MB, 60 pages and 400,000 characters. No image OCR. Study mode can pass excerpts to local Qwen and includes source text. A short conversation window is passed to the model. Neither model output nor document contents are dispatched as commands.
-- **Agent** has no autonomous planning from screen content. It reads requested accessible labels or checks a specific task, with package restrictions, private-screen checks, a 14-step ceiling, duplicate-step rejection, verification and elapsed receipts. WhatsApp requires an exact unique contact, a matching conversation title and an empty identified text composer. The package handles the contact link. Manual Send is mandatory. Only a few known WhatsApp tabs and scrolling are supported. No arbitrary UI typing, orders, payment, file operations or uninstallation. Pause gates subsequent steps. Stop cannot undo an already dispatched Android action. A readout is not a semantic screen explanation.
-- **Diagnostics** tests the selected recognizer with silence, captures mic levels, plays both voices, times generation, checks storage, overlay, battery and accessibility. Playback time ends at queueing, before acoustic output. Throughput includes prompt processing. No automated judgment of pronunciation or intelligibility.
+## What changed since 0.15.0
 
-## Pack inventory
+* **Quantum.kt and MainActivity.kt** draw the hollow ring, nine interference paths, three tilted electron paths, outer ticks and sound-responsive waveform. A separate graphics layer isolates the orb. Phase updates are scheduled every 160 ms at rest and 32 ms while active. Scrolling has a separate 60 fps goal. Heading, grid, corner strokes, glass panels, drawer, navigation and action feedback share one palette. The account is local. Home contains battery, Lahore weather and active transport. Tap Weather to explicitly contact Open-Meteo. A transport does not guarantee Internet access.
+* **Listening.kt and SpeechGate.kt** use one serialized AudioRecord owner, Vosk and a non-sticky microphone foreground service. A button launches each capture. The wake toggle only gates an already active Continuous session. One-shot ends on leaving the app. Task removal stops the service. Pause releases the recorder. A stalled read or prolonged all-zero input causes a rebuild with backoff. Permission loss ends capture. Playback suppresses recognition, samples 700 ms of echo, then requires roughly 140 ms above the higher of a noise floor and 1.8 times the moving baseline plus a margin. The recognizer also compares likely echoes. Initial syllables may be lost. Short speech during the guard can be missed. Barge-in needs an active Continuous mic. No speaker authentication exists. Nearby conversation can trigger commands when the gate is off. Stop, ruko, bas, chup and Bye Deeli act only if recognized. Use notification or panel Stop as a fallback.
+* **Voice.kt** keeps one neural engine loaded and caches eight short PCM chunks in process, keyed by persona, rate and text. Each persona remembers a speed choice. Short chunks of up to ten words play in sequence. Spoken answers are bounded to 520 characters. There is no Android TTS or network fallback. Rate and local pronunciation handling do not establish natural Pakistani prosody.
+* **Brain.kt, Roman.kt, CommandEngine.kt and Extras.kt** prioritize commands, bilingual phrase normalization, conversational facts and local passage retrieval, followed by MediaPipe inference. The model uses a 512-token context budget, sees at most two prior turns and does not dispatch actions. Displayed conversation is converted to Latin script. The Hindi recognizer and phonemizer internally require their native spelling. Recognition language is manually selected. Short mixed utterances, names, English responses from older handlers and grammatical agreement remain imperfect. Arguments are not a general natural-language planner. Retrieval ranks keyword overlap and can select unrelated passages. Qwen may fabricate answers. Neither tool use nor document reading requires a model login.
+* **Models.kt and Study.kt** handle opt-in model files, SHA-256 verification before installation, download ranges, storage checks, staged extraction and imports. Hosts ignoring Range restart the file. Keep Deeli open. Partial local imports must be reselected. Scan replaces the current study text with one text document, searchable PDF or still image. Limit 12 MB, 60 PDF pages and 400,000 characters. A still image is decoded to a maximum dimension near 2048 px. No automatic OCR of scanned PDF pages. Flashcards blank out a long word in each sentence. Quiz grading uses exact text ignoring case. The source falls back to journal entries. Urdu OCR transliteration loses vowels and can degrade search.
+* **Memory.kt and Migration.kt** preserve prior shared preferences, memories, journal, skills and phrases. Old account credentials are removed on first migration. Legacy encrypted account history and reminders are retained separately but inaccessible in the new UI. History storage is explicitly enabled, limited to 80 local exchanges and excludes direct screen reads. Current chat holds 20 turns. Notes and imported text reside in app-private storage without an additional encryption layer. Reminder scheduling is inexact and does not survive reboot. Reminders shows a request log, Notifications shows deliveries.
+* **Diagnostics.kt** measures recorded mic amplitude, actual test overlay attachment, service connection, power exemption, free space, file presence, decoding of silence and PCM playback for each pack. It generates a short local Qwen answer, counts output tokens over total generation time and reports post-run process PSS and battery temperatures. These are not peak memory or CPU temperatures. Playback timing ends at AudioTrack.play, not acoustic onset. Spoken latency begins at the last detected loud mic frame. A PASS does not prove gender, accuracy or audibility. Missing optional packs show FAIL with guidance.
 
-Download lengths were checked against the fetched files and SHA-256 values in Models.kt. Installed payloads are the sum of archive member sizes or the intact task file. Filesystem overhead and runtime caches are additional.
+## Phone authority and limits
 
-| Model and file | Transfer bytes | Installed bytes |
-|---|---:|---:|
-| Vosk Hindi 0.22 • hi.zip | 44,458,845 | 82,084,166 |
-| Vosk US English 0.15 • en.zip | 41,205,931 | 70,898,967 |
-| Pratham medium INT8 • pratham.tar.bz2 | 20,987,965 | 36,573,561 |
-| Priyamvada medium INT8 • priyamvada.tar.bz2 | 21,097,319 | 36,573,574 |
-| Qwen2.5 0.5B Instruct INT8 • qwen.task | 546,660,344 | 546,660,344 |
-| **All** | **674,410,404** | **772,790,612** |
+The accessibility callback ignores event text. A snapshot requires an explicit read request, enabling the switch and an eligible foreground app. Screen text is never executed. Navigation inspects nodes only to perform and verify requested steps. The eligible set includes standard WhatsApp, WhatsApp Business, Android Settings, Google YouTube, Google or Android Contacts, Google Photos, Google or Android Clock, Google Maps, Google or Android Calculator and Deeli. Owner allow/exclude rules can narrow it. Other packages, including banking and wallet packages, are excluded. Private or authentication fields stop the action. Accessibility metadata can be incomplete. Never use this on confidential screens.
 
-Allow at least 1.6 GB free for online setup including model cache headroom, plus source files if importing. An extracted APK and compiled Android code consume further space. The exact XNNPACK cache size depends on device and runtime.
+The route runner accepts an explicit sequence of up to 14 navigation steps. It supports exact labels, long press, scroll, four swipe directions and typing in one identified, focused, empty search field. It checks for visible changes, unexpected app switches and repeated screen/action pairs. A visible change alone cannot establish intent. It records elapsed time and timestamped steps. Verified text-free routes are saved for manual replay. Teach routine saves a validated sequence. Preview is optional. Pause gates subsequent actions. Stop cannot reverse an already dispatched step. Only WhatsApp's exact identified composer accepts message content after matching a unique contact and visible title. No generic form filling, file manipulation, payments, orders, uninstall or automated Send. Final confirmation is the user's own tap in the destination app. Dialer, camera and calendar use system handoffs. Close returns Home after checking the foreground app. Android does not allow unrestricted force-stop or radio control. Screenshots are local Android actions behind an off-by-default switch. No upload or automatic sharing. No arbitrary coordinate taps.
 
-## Evidence and limitations
+The app directly opens HTTPS connections for an approved model download or tapped weather only. Maps and the package-bound WhatsApp contact link hand off explicit commands to third-party apps that may themselves use a network. This is a source inspection, not packet-capture evidence. No cloud conversation, login, paid plan or embedded credential is required.
 
-[Alpha Cephei](https://alphacephei.com/vosk/models) reports 20.89% IITM and 24.72% MUCS word error for Hindi and 9.85% LibriSpeech clean for English. These are different corpora. Neither establishes Urdu accuracy. The Hindi pack hears shared Hindustani vocabulary. Roman.kt and CommandEngine convert output to Latin script and map common Urdu and English commands. Urdu-script input outside the dictionary, names, mixed-language utterances, English replies from legacy handlers and short stop words remain imperfect.
+## Model budget
 
-The inspected [Urdu Piper training repository](https://huggingface.co/ArmanMunir/fetchly-urdu-tts-piper) did not establish a sufficiently licensed and tested pair for this build. The [mobile Urdu job](https://huggingface.co/abidlabs/urdu-piper-tts-mobile-job) contains training instructions. This does not prove Pakistani speech is impossible. The included [sherpa voice packs](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) are two different Hindi Piper speakers, at 22,050 Hz, with Roman Urdu pronunciation rules. No system TTS fallback. Expect an Indian accent, errors on English, names and vowels, and variable prosody. Natural Pakistani delivery has not been established.
+These are exact transfer bytes. Installation requires extraction space and system caches. The model hashes and direct locations are in Models.kt. No weights are in the source or APK.
 
-**Measured on a Linux AMD EPYC 9V74 host**, sherpa-onnx 1.12.26 with two synthesis threads and Python Vosk 0.3.45, one run each. Pratham initialization 1,475 ms, greeting synthesis 565 ms for 1.52 s. Priyamvada initialization 1,432 ms, greeting 657 ms for 2.07 s. Both emitted non-silent samples. Synthetic replay produced errors, including an empty result for one “bas”. See verification/host-speech.txt. The first experiment with desktop sherpa 2.0.4 failed with a missing frontend. The Android build pins 1.12.26. Output is chunked in groups of up to ten words and truncated after 520 characters. Continuous preloads the selected voice.
+| Pack | Bytes | Purpose |
+|---|---:|---|
+| Vosk Hindi small 0.22 | 44,458,845 | Shared spoken Hindustani vocabulary, default |
+| Vosk US English small 0.15 | 41,205,931 | Optional English listening |
+| Pratham Piper medium INT8 | 20,987,965 | Male, Hindi India |
+| Priyamvada Piper medium INT8 | 21,097,319 | Female, Hindi India |
+| Qwen2.5 0.5B Instruct INT8 | 546,660,344 | Optional Mediapipe task |
+| Tesseract fast English 4.1.0 | 4,113,088 | Optional still image text |
+| Tesseract fast Urdu 4.1.0 | 1,398,718 | Optional Urdu still image text |
+| **Total** | **679,922,210** | **778,302,418 bytes of model payload after extraction** |
 
-[Qwen's LiteRT model card](https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct) reports 29.97 decode tokens/s, 2.31 s first token and 1,363 MB RSS on a Galaxy S24 Ultra with four CPU threads and cache. The INT8 pack is ungated, has a MediaPipe task container and fits a smaller memory budget than the published 4,503 MB FP32 run. This is a conservative candidate, not a measured maximum. The Android adapter caps context at 512 tokens. It waits for the complete response, can hallucinate, and cannot be relied upon for complex reasoning or fluent Urdu. No P55 or emulator was attached. Actual Android inference, real-time controls, safety behavior across third-party layouts, upgrade, frame rate and the owner acceptance sequence remain unverified.
+Default listening plus male speech needs 65,446,810 download bytes. Both voices plus default listening need 86,544,129 bytes. Leave 1.6 GB free for all downloads, extraction and cache headroom, or about 2.5 GB for imports including originals. Command-only operation needs no model files.
 
-## P55 planning budget • estimates only
+[Alpha Cephei](https://alphacephei.com/vosk/models) reports 20.89% IITM and 24.72% MUCS word error on the Hindi model and 9.85% LibriSpeech clean on the English model. No measured Urdu accuracy can be inferred. [Pratham and Priyamvada](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) are 22,050 Hz Hindi speakers trained by PravalX. These voices are not Pakistani Urdu. The [Urdu alternative reviewed](https://huggingface.co/ArmanMunir/fetchly-urdu-tts-piper) exposed one female ONNX file and no declared model license in repository metadata. That did not establish permission or a usable pair. See NOTICES.md for the noncommercial dataset terms and GPL considerations.
 
-| Metric | Planning range and rationale |
-|---|---|
-| Cold UI | 1–3 s assuming lazy models and ordinary flash |
-| Tap to listening | 0.15–0.6 s warm, 1–5 s cold with graph load |
-| Local command | 30–300 ms after final transcript, excluding intents and permission prompts |
-| Qwen | 3–8 tokens/s and 9–24 s to first token assuming 4–10× slower than the cited flagship. Full replies take longer. |
-| First speech | 0.6–3 s warm, 2–9 s cold assuming 1–4× host synthesis and cold model loading. Subsecond delivery is unproven. |
-| RAM | 350–850 MB speech and UI, 1.7–2.4 GB with Qwen, based on model RSS plus speech and buffers. Low memory can kill the process. |
-| Battery and heat | For a nominal 5 Ah × 3.85 V pack, assumed extra 0.6–1.5 W listening uses about 3–8 percentage points per hour. Sustained inference at an assumed 2–4 W could use 10–21 points per hour and throttle. Temperature rise unknown. |
-| APK | See verification/build.txt for the measured local release variant. |
+The [Qwen2.5 model card](https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct) reports 29.97 decode tokens/s, 2.31 s first token and 1,363 MB RSS for dynamic INT8 on a Galaxy S24 Ultra with four threads and cache. Those are published figures on different hardware. The [343,490,560-byte Qwen3 0.6B INT4 candidate](https://huggingface.co/litert-community/Qwen3-0.6B) uses a different architecture and LiteRT-LM container. Retained the original compatible task because equivalent quality and P55 performance were not demonstrated. No new model compression is claimed.
 
-No performance number in this section is a phone measurement. Follow PHONE.md to collect real results before relying on unattended control.
+## Evidence
+
+The previous host speech smoke run is included for reference. On a Linux AMD EPYC 9V74 with two synthesis threads and sherpa 1.12.26, male initialization took 1.475 s and the greeting took 0.565 s to synthesize. Female initialization took 1.432 s and synthesis took 0.657 s. These exclude recognition, actual phone playback and this version's interaction code. Synthetic Vosk replay missed one short stop utterance. Desktop Tesseract 5.5.0 with the two verified packs read the rendered greeting and all three telemetry labels. Icons also produced false positives. Android OCR and Urdu page accuracy have not been measured.
+
+### Acceptance results
+
+All 15 local Gradle tests passed, with no skips. See [test details](verification/unit-tests.xml) and [ordered device protocol](PHONE.md). A FAIL below means the required acceptance evidence is missing or the target is unmet.
+
+| # | Result | Evidence and gap |
+|---|---|---|
+| 1 | FAIL pending phone | Robolectric with the airplane flag set passed varied greetings, multiplication and bilingual name recall in one process. A separate migration test preserved a fact, journal entry and female preference. The flag alone cannot isolate the device. Restart and both voices in flight mode remain untested. |
+| 2 | FAIL pending phone | Echo threshold tests ran locally. A prior synthetic stop word was missed. Continuous across WhatsApp, interruption, voice stop, notification stop and swipe-away require a handset. |
+| 3 | FAIL pending phone | Policy tests cover restrictions. No live WhatsApp navigation, receipt or mid-task cancellation was witnessed. Final Send stays manual. |
+| 4 | FAIL pending phone | JVM normalization plus calculator median 67 µs, p95 127 µs, maximum 4,218 µs. This excludes Android dispatch. No measured P55 recognition, reply latency, frame time, RAM, thermal or token rate. |
+| 5 | FAIL partial coverage | 13 pages reached selected controls on a 360 × 800 dp Android 14 simulation. No exhaustive check of populated lists, keyboard, large type or alternate dimensions. |
+| 6 | PASS for layout only | [Home render](verification/home.png) shows the time greeting, one hollow ring, three electrons and a single bottom bar. The required three telemetry panels are present. Date, Memory, Music, Study and Journal cards are absent. |
+
+The 720 × 1600 render has clear spacing and no visible overlaps. The simulator returned an unavailable battery value and a simulated mobile transport. Weather shows Fetch until requested. Navigation uses translucent shading without live backdrop blur. The still image cannot establish voice response, smooth motion or low idle power. The active orb cadence is about 31 updates/s. The full visual and performance target remains unverified.
+## APK budget
+
+The release variant carries a local test signature. Numbers are compressed ZIP entry sizes summed across packaged ARM libraries. Java and Kotlin code is shared in DEX and counted separately from native engines. A changed signing certificate or release build can shift the total.
+
+| Engine or component | Bytes |
+|---|---:|
+| libandroidx.graphics.path.so | 8,450 |
+| Vosk and JNA | 6,509,341 |
+| OCR | 6,052,496 |
+| Qwen inference | 9,209,253 |
+| Sherpa neural voice | 12,922,771 |
+| DEX, resources, signatures and container overhead | 3,774,817 |
+| Total APK | 38,477,128 |
+
+The native engines alone exceed 25 MB. Both ARM variants were retained to support different Android installations. Check the list of actual native libraries by ABI before relying on a specific engine on 32-bit Android. The source ZIP excludes models, APK files, signing material, build outputs and local caches.

@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -43,32 +44,6 @@ class MainActivity:ComponentActivity(){
     }
     override fun onStop(){if(!isChangingConfigurations && (Lab.mode=="Once"||isFinishing))Lab.stop(this);super.onStop()}
 }
-@Composable fun Panel(body:@Composable ColumnScope.()->Unit){
-    val shape=RoundedCornerShape(21.dp)
-    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xb61b3450),Color(0x95201c40))),shape)
-        .border(1.dp,Brush.linearGradient(listOf(Ice.copy(.35f),Lilac.copy(.15f))),shape).padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp),content=body)
-}
-@Composable fun Orb(){
-    val phase=rememberInfiniteTransition(label="atom").animateFloat(0f,360f,infiniteRepeatable(tween(8200,easing=LinearEasing)),label="orbit")
-    Canvas(Modifier.fillMaxWidth().height(202.dp)){
-        val t=phase.value
-        val r=size.minDimension*(.36f+.045f*Lab.level+.02f*sin(t*.06f))
-        val hue=if(Voice.speaking)Lilac else if(Lab.busy)Color(0xff9082ff) else Ice
-        drawCircle(Brush.radialGradient(listOf(hue.copy(.52f),Color(0x35224fdb),Color.Transparent),center,r*1.55f),r*1.55f)
-        repeat(60){rotate(it*6f){drawLine(hue.copy(.45f),center-Offset(0f,r*1.15f),center-Offset(0f,r*(if(it%5==0)1.09f else 1.13f)),1.6f)}}
-        repeat(3){i->
-            rotate(t+60*i){
-                val h=r*.43f
-                drawOval(Brush.linearGradient(listOf(Ice,Lilac)),center-Offset(r,h),Size(2*r,2*h),style=Stroke(1.3.dp.toPx()))
-                val a=t*.05236f+i*2.1f
-                val spot=center+Offset(r*cos(a),h*sin(a))
-                drawCircle(hue.copy(.24f),9.dp.toPx(),spot)
-                drawCircle(Color.White,3.dp.toPx(),spot)
-            }
-        }
-        drawCircle(Brush.radialGradient(listOf(Color.White,hue,Color(0xff342988)),center,r*.34f),r*.34f)
-    }
-}
 @Composable fun Field(label:String,key:String,default:String=""){
     val c=LocalContext.current
     var v by remember(key){mutableStateOf(c.pref(key,default))}
@@ -82,41 +57,6 @@ class MainActivity:ComponentActivity(){
         Switch(selected,{selected=it;AppPrefs.putBool(c,key,it);onChange()})
     }
 }
-@Composable fun Home(go:(String)->Unit){
-    val c=LocalContext.current
-    val scope=rememberCoroutineScope()
-    var weather by rememberSaveable{mutableStateOf("Fetch")}
-    var network by remember{mutableStateOf(c.network())}
-    var battery by remember{mutableStateOf("—")}
-    LaunchedEffect(Unit){while(true){
-        network=c.network()
-        val v=c.getSystemService(BatteryManager::class.java).getIntProperty(4)
-        battery=if(v in 0..100)"$v%" else "—"
-        delay(5000)
-    }}
-    val time=when(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)){in 5..11->"morning";in 12..17->"afternoon";else->"evening"}
-    Text("Good $time, ${c.pref("user_name","Adeel")}",color=Mist)
-    Text(c.pref("assistant_name","Deeli").ifBlank{"Deeli"},fontSize=34.sp,fontWeight=FontWeight.Light)
-    Orb()
-    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        listOf("Battery" to battery,"Weather" to weather,"Network" to network).forEachIndexed{i,(label,v)->
-            Column(Modifier.weight(1f).background(Color(0xff111e37),RoundedCornerShape(15.dp)).clickable{
-                when(i){
-                    1->scope.launch{weather="…";weather=runCatching{weather()}.getOrDefault("Retry")}
-                    0->Lab.submit(c,"phone report")
-                    else->go("Controls")
-                }
-            }.padding(10.dp)){
-                Text(label,color=Mist,fontSize=12.sp)
-                Text(v,color=Ice,fontFamily=FontFamily.Monospace,fontSize=16.sp)
-            }
-        }
-    }
-    Text("Weather requests Lahore online · Open-Meteo",fontSize=11.sp,color=Mist)
-    if(!c.hearing().ready(c)||!c.persona().ready(c))TextButton({go("Models")}){Text("Install offline speech packs  →")}
-    Lab.history.lastOrNull()?.let{Panel{Text(it.first,color=Mist);Text(it.second)}}
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Workspace(){
     val c=LocalContext.current
@@ -129,10 +69,10 @@ class MainActivity:ComponentActivity(){
     var test by remember{mutableStateOf<Job?>(null)}
     var upload by remember{mutableStateOf("")}
     var packName by rememberSaveable{mutableStateOf("")}
-    var requested by rememberSaveable{mutableStateOf("")}
+    var requested by remember{mutableStateOf("")}
     val permissions=rememberLauncherForActivityResult(RequestMultiplePermissions()){result->
         if(requested.isNotEmpty()){
-            if(c.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==0)Ear.start(c,requested) else Lab.state="Allow microphone access"
+            if(c.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==0 && (c as? MainActivity)?.isFinishing!=true)Ear.start(c,requested) else Lab.state="Allow microphone access"
             requested=""
         }
     }
@@ -145,14 +85,17 @@ class MainActivity:ComponentActivity(){
             }}.getOrElse{it.message?:"Import failed"}
         }
     }
+    val haptic=LocalHapticFeedback.current
+    fun pulse()=haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
     fun go(p:String){
+        pulse()
         keyboard?.hide()
         if(page=="Self Check" && p!=page)test?.cancel()
         page=p
         scope.launch{drawer.close()}
     }
     fun start(m:String){
-        if(test!=null)return
+        pulse();if(test!=null)return
         if(Lab.mode.isNotBlank()){Lab.stop(c);return}
         if(!c.hearing().ready(c)){go("Models");return}
         requested=m
@@ -162,28 +105,44 @@ class MainActivity:ComponentActivity(){
         runCatching{c.startActivity(if(pkg)Intent(a,Uri.parse("package:${c.packageName}")) else Intent(a))}.onFailure{Lab.state="Open this permission in Android Settings"}
     }
     BackHandler(page!="Home"||drawer.isOpen){go("Home")}
-    val sections=listOf("Home","Chat","Controls","Scan","Memories","Models","Settings","Profile","Notifications","Self Check","Welcome")
+    val sections=listOf("Home","Chat","Controls","Scan","Memories","Models","Settings","Account","Notifications","Agent","Commands","Journal","History","Reminders","Flashcards","Self Check","Welcome")
     ModalNavigationDrawer(drawerState=drawer,drawerContent={
         ModalDrawerSheet(drawerContainerColor=Deep){
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)){
+            Column(Modifier.grid().verticalScroll(rememberScrollState()).padding(16.dp)){
                 Text("QUANTUM   /   LAB",color=Ice,letterSpacing=3.sp,modifier=Modifier.padding(15.dp))
-                sections.forEach{p->NavigationDrawerItem({Text(p)},page==p,{go(p)})}
+                sections.forEachIndexed{i,p->
+                    Row(Modifier.fillMaxWidth().clickable{go(p)}.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                        Label((i+1).toString().padStart(2,'0'),if(page==p)Ice else Mist)
+                        Text(p,color=if(page==p)Ice else Color.White,modifier=Modifier.weight(1f))
+                        Glyph("Next",Mist,14)
+                    }
+                }
             }
         }
     }){
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Deep,Color(0xff101632),Deep))).safeDrawingPadding().imePadding().padding(horizontal=14.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically){
-                TextButton({scope.launch{drawer.open()}}){Text("☰",fontSize=23.sp)}
-                Text(if(page=="Home")"ORBIT  /  01" else page,Modifier.weight(1f),letterSpacing=1.sp,color=Ice,fontFamily=FontFamily.Monospace)
-                Text(if(Lab.paused)"Paused" else if(Voice.speaking)"Speaking" else if(Lab.busy)"Thinking" else if(Lab.mode!="")Lab.mic else "Local",
-                    Modifier.background(Color(0xff113447),RoundedCornerShape(50)).padding(horizontal=11.dp,vertical=6.dp),color=Ice,fontSize=12.sp)
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Deep,Color(0xff09152a),Deep))).grid().safeDrawingPadding().imePadding().padding(horizontal=16.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+                IconButton({pulse();scope.launch{drawer.open()}},Modifier.semantics{contentDescription="Open navigation"}){Glyph("Menu")}
+                Column(Modifier.weight(1f)){
+                    Label(if(page=="Home")"DEELI  /  AI" else "LAB  /  "+(sections.indexOf(page)+1).toString().padStart(2,'0'),Ice)
+                    if(page!="Home")Text(page,fontSize=22.sp,lineHeight=27.sp,fontWeight=FontWeight.Medium)
+                }
+                Row(Modifier.glass().padding(horizontal=12.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.size(6.dp).background(Ice,RoundedCornerShape(50)))
+                    Spacer(Modifier.width(7.dp))
+                    Label(activityLabel().uppercase().take(17),Ice)
+                }
             }
             key(page){
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                val enter=remember{Animatable(0f)}
+                LaunchedEffect(Unit){enter.animateTo(1f,tween(240))}
+                Column(Modifier.weight(1f).fillMaxWidth().graphicsLayer{alpha=enter.value;translationY=(1-enter.value)*18f}.verticalScroll(rememberScrollState()).padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     when(page){
-                        "Home"->Home(::go)
+                        "Home"->Home(::go,::start)
                         "Welcome"->{
-                            Text("Meet Deeli",fontSize=32.sp)
+                            Label("01   /   FIRST LAUNCH",Ice)
+                            Text("Meet Deeli",fontSize=36.sp)
+                            Orb(180.dp){go("Models")}
                             Panel{
                                 Text("Your phone, offline.",color=Ice)
                                 Text("Type immediately or install voice packs. One tap listens once. Continuous keeps the mic open across apps until Stop or task removal. Nearby speech can trigger commands. Enable Hey Deeli in Settings for a wake gate.")
@@ -193,20 +152,30 @@ class MainActivity:ComponentActivity(){
                             Panel{
                                 Text("For hands-free control",color=Lilac)
                                 Text("Allow notifications, display over other apps and set Deeli battery use to Unrestricted. Swipe away to end the session.")
+                                TextButton({system(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,true)}){Text("Allow the floating panel")}
+                                TextButton({system(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,true)}){Text("Battery → Unrestricted")}
                                 TextButton({go("Settings")}){Text("Set up phone access")}
                             }
                         }
                         "Controls"->Instruments()
                         "Chat"->{
-                            Text("SESSION   /   NEWEST FIRST",color=Mist)
+                            Label("SESSION   /   NEWEST FIRST",Ice)
+                            Row{TextButton({start("Once")}){Text("Microphone")};TextButton({go("History")}){Text("History")}}
+                            if(Lab.busy && !Voice.speaking)Panel{Label(activityLabel(),Ice);LinearProgressIndicator(Modifier.fillMaxWidth())}
                             if(Lab.history.isEmpty())Text("Try “phone ki halat”, “set volume to 40” or “18 x 4”.")
                             Lab.history.asReversed().forEach{(a,b)->Panel{Text(a,color=Lilac);Text(b)}}
                         }
                         "Models"->{
-                            Text("Choose a recognizer, a voice and optional conversation. Download or import each matching file from the master ZIP. Keep this app open during installation.")
+                            Panel{
+                                Label("OFFLINE  /  INSTALLATION",Ice)
+                                Text("All packs   ${Pack.entries.sumOf{it.bytes}} bytes")
+                                Text("Allow 1.6 GB free including cache. Available ${c.filesDir.usableSpace/1000000} MB.",color=Mist)
+                                Text("Start with Vosk Hindi and one voice. English, Qwen and image reading are optional. Keep the app open for SHA-256 verification.")
+                                TextButton({go("Home")}){Text("Use typed commands")}
+                            }
                             Text("Hindi Piper voices · approximate Urdu pronunciation · personal, noncommercial use. Vosk Hindi covers shared spoken vocabulary. English uses a separate pack.",color=Mist)
                             if(upload.isNotEmpty())Text(upload,color=Ice)
-                            Pack.entries.forEach{p->
+                            listOf(Pack.Ear,Pack.Male,Pack.Female,Pack.Mind,Pack.English,Pack.Print,Pack.Urdu).forEach{p->
                                 Panel{
                                     Text(p.title,color=Ice)
                                     Text("${p.bytes} bytes",fontFamily=FontFamily.Monospace)
@@ -214,6 +183,7 @@ class MainActivity:ComponentActivity(){
                                     if(p.ready(c))Text("Installed",color=Lilac)
                                     else{
                                         Text(status.ifBlank{"${p.partial(c).length()} bytes cached"})
+                                        if(p.active)LinearProgressIndicator(progress={p.partial(c).length().toFloat()/p.bytes},modifier=Modifier.fillMaxWidth())
                                         Row{
                                             Button({p.toggle(c)}){Text(if(p.active)"Pause" else if(p.partial(c).exists())"Resume" else "Download")}
                                             if(!p.active)TextButton({packName=p.name;document.launch(arrayOf("*/*"))}){Text("Import")}
@@ -225,11 +195,18 @@ class MainActivity:ComponentActivity(){
                         }
                         "Settings"->{
                             Panel{
-                                Text("SPEECH   /   ON DEVICE",color=Ice)
-                                Toggle("English listening and replies • off for Roman Urdu","english"){Lab.stop(c)}
+                                Label("SPEECH   /   ON DEVICE",Ice)
+                                Text("Pratham • male   /   Priyamvada • female",color=Mist)
+                                Text("Both are Hindi neural voices. Roman Urdu pronunciation varies.",color=Mist)
+                                Toggle("English microphone • off for Roman Urdu","english"){Lab.stop(c)}
                                 Toggle("Female voice • off for male","female"){Lab.interrupt()}
+                                Toggle("Faster male delivery","quickMale")
+                                Toggle("Faster female delivery","quickFemale")
                                 Toggle("Require Hey Deeli in Continuous","wake")
                                 TextButton({go("Models")}){Text("Manage models")}
+                                TextButton({go("Agent")}){Text("Agent safeguards and routes")}
+                                TextButton({go("Account")}){Text("Local profile")}
+                                TextButton({go("Self Check")}){Text("Run diagnostics")}
                             }
                             Panel{
                                 Text("ACCESS   /   ANDROID",color=Ice)
@@ -245,7 +222,7 @@ class MainActivity:ComponentActivity(){
                                 Field("Excluded apps, comma separated","excluded_apps")
                             }
                         }
-                        "Profile"->Panel{
+                        "Account"->Panel{
                             Text("LOCAL PROFILE",color=Ice)
                             Field("Your name","user_name","Adeel")
                             Field("Assistant","assistant_name","Deeli")
@@ -253,14 +230,17 @@ class MainActivity:ComponentActivity(){
                         }
                         "Scan"->Panel{
                             Text("STUDY   /   TEXT EXTRACTION",color=Ice)
-                            Text("Replace the current study file with text or a searchable PDF. First 60 pages, 12 MB maximum. Ask “study photosynthesis” in Chat.")
-                            Button({packName="";document.launch(arrayOf("application/pdf","text/plain"))}){Text("Choose document")}
+                            Text("Choose a text file, image or searchable PDF. Replaces current study text. First 60 pages, 12 MB maximum. Install OCR in Models for photos.")
+                            Button({packName="";document.launch(arrayOf("application/pdf","text/plain","image/*"))}){Text("Choose document")}
                             Text(upload,color=Ice)
                             if(Library.file(c).exists())Text(Roman.render(Library.file(c).bufferedReader().use{it.readLine().orEmpty().take(260)}))
-                            TextButton({go("Chat")}){Text("Ask a question")}
+                            TextButton({go("Flashcards")}){Text("Study cards and quiz")}
+                            TextButton({input="study ";go("Chat")}){Text("Ask a question")}
                         }
+                        "Agent"->AgentPage()
+                        "History","Commands","Reminders","Journal","Flashcards"->ExtraPage(page){input=it;go("Chat")}
                         "Memories","Notifications"->{
-                            val list=if(page=="Memories")AppPrefs.memories(c)+AppPrefs.journal(c)+AppPrefs.skills(c).map{it.first+" · "+it.second}+AppPrefs.phrases(c).map{it.key+" → "+it.value} else AppPrefs.notifications(c)
+                            val list=if(page=="Memories")AppPrefs.memories(c)+AppPrefs.skills(c).map{it.first+" · "+it.second}+AppPrefs.phrases(c).map{it.key+" → "+it.value} else AppPrefs.notifications(c)
                             if(list.isEmpty())Text(if(page=="Memories")"Say “yaad rakho ke…” or write a note." else "No reminders yet.")
                             list.asReversed().forEach{Panel{Text(Roman.render(it))}}
                         }
@@ -278,28 +258,23 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
-            if(Lab.partial.isNotEmpty()||Lab.state!="Ready")Text(Lab.partial.ifBlank{Lab.state},fontSize=12.sp,maxLines=2,color=Mist)
+            if((page!="Home" && Lab.partial.isNotEmpty())||Lab.state!="Ready")Text(Lab.partial.ifBlank{Lab.state},fontSize=12.sp,maxLines=2,color=Mist)
+            if(AgentLog.preview.isNotBlank())Panel{Text(AgentLog.preview,maxLines=2);TextButton({AgentLog.approve()}){Text("Approve step")}}
             if(Lab.mode!=""||Lab.busy||test!=null||Lab.paused){
                 Row{
                     if(test==null)TextButton({Lab.pause()}){Text(if(Lab.paused)"Resume" else "Pause")}
                     TextButton({test?.cancel();Lab.stop(c)}){Text("■  Stop",color=Color(0xffffb4b0))}
                 }
             }
-            if(test==null && page in listOf("Home","Chat","Scan","Memories")){
+            if(test==null && page in listOf("Chat","Scan","Memories","Agent","Journal","Reminders")){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     OutlinedTextField(input,{input=it.take(800)},Modifier.weight(1f),placeholder={Text("Ask Deeli")},maxLines=2,shape=RoundedCornerShape(22.dp))
                     TextButton({
-                        if(input.isBlank())start("Once") else{Lab.submit(c,input);input="";keyboard?.hide();if(page!="Home")go("Chat")}
+                        if(input.isBlank())start("Once") else{Lab.submit(c,input);input="";keyboard?.hide();if(page!="Chat")go("Chat")}
                     }){Text(if(input.isBlank())"Mic" else "Run")}
                 }
             }
-            if(!WindowInsets.isImeVisible){
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-                    TextButton({go(if(page=="Home")"Chat" else "Home")}){Text(if(page=="Home")"Chat" else "Home",fontSize=13.sp)}
-                    Button({start("Continuous")},contentPadding=PaddingValues(11.dp)){Text(if(Lab.mode!="")"Stop mic" else "Continuous",fontSize=13.sp)}
-                    TextButton({go("Controls")}){Text("Controls",fontSize=13.sp)}
-                }
-            }
+            if(!WindowInsets.isImeVisible)BottomBar(page,::go)
         }
     }
 }

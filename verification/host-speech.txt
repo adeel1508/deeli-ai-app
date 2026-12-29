@@ -5,14 +5,14 @@ hi silence: {
   "text" : ""
 }
 pratham init ms 1475
-pratham व अलैकुम सलाम, अदील। 565 ms for 1.52 s वालेकुम सलाम अधीन
-pratham वॉट्सऐप खोलो 308 ms for 1.09 s वॉट्सऐप खुला
-pratham बैटरी कितनी है 316 ms for 1.16 s बैटरी कितनी है
-pratham अठारह गुणा चार 413 ms for 1.47 s अट्ठारह गुना चार
-pratham बस 92 ms for 0.34 s बस
+pratham \u0935 \u0905\u0932\u0948\u0915\u0941\u092e \u0938\u0932\u093e\u092e, \u0905\u0926\u0940\u0932\u0964 565 ms for 1.52 s \u0935\u093e\u0932\u0947\u0915\u0941\u092e \u0938\u0932\u093e\u092e \u0905\u0927\u0940\u0928
+pratham \u0935\u0949\u091f\u094d\u0938\u0910\u092a \u0916\u094b\u0932\u094b 308 ms for 1.09 s \u0935\u0949\u091f\u094d\u0938\u0910\u092a \u0916\u0941\u0932\u093e
+pratham \u092c\u0948\u091f\u0930\u0940 \u0915\u093f\u0924\u0928\u0940 \u0939\u0948 316 ms for 1.16 s \u092c\u0948\u091f\u0930\u0940 \u0915\u093f\u0924\u0928\u0940 \u0939\u0948
+pratham \u0905\u0920\u093e\u0930\u0939 \u0917\u0941\u0923\u093e \u091a\u093e\u0930 413 ms for 1.47 s \u0905\u091f\u094d\u0920\u093e\u0930\u0939 \u0917\u0941\u0928\u093e \u091a\u093e\u0930
+pratham \u092c\u0938 92 ms for 0.34 s \u092c\u0938
 priyamvada init ms 1432
-priyamvada व अलैकुम सलाम, अदील। 657 ms for 2.07 s आलेख को सलाम अधीन
-priyamvada वॉट्सऐप खोलो 353 ms for 1.4 s से आप खोलो
-priyamvada बैटरी कितनी है 424 ms for 1.4 s बैठी कितनी है
-priyamvada अठारह गुणा चार 503 ms for 1.63 s अट्ठारह गुना अच्छा
-priyamvada बस 82 ms for 0.29 s 
+priyamvada \u0935 \u0905\u0932\u0948\u0915\u0941\u092e \u0938\u0932\u093e\u092e, \u0905\u0926\u0940\u0932\u0964 657 ms for 2.07 s \u0906\u0932\u0947\u0916 \u0915\u094b \u0938\u0932\u093e\u092e \u0905\u0927\u0940\u0928
+priyamvada \u0935\u0949\u091f\u094d\u0938\u0910\u092a \u0916\u094b\u0932\u094b 353 ms for 1.4 s \u0938\u0947 \u0906\u092a \u0916\u094b\u0932\u094b
+priyamvada \u092c\u0948\u091f\u0930\u0940 \u0915\u093f\u0924\u0928\u0940 \u0939\u0948 424 ms for 1.4 s \u092c\u0948\u0920\u0940 \u0915\u093f\u0924\u0928\u0940 \u0939\u0948
+priyamvada \u0905\u0920\u093e\u0930\u0939 \u0917\u0941\u0923\u093e \u091a\u093e\u0930 503 ms for 1.63 s \u0905\u091f\u094d\u0920\u093e\u0930\u0939 \u0917\u0941\u0928\u093e \u0905\u091a\u094d\u091b\u093e
+priyamvada \u092c\u0938 82 ms for 0.29 s 

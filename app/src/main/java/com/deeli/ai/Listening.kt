@@ -60,12 +60,13 @@ class ContinuousVoiceService:Service(){
                             try{listen();failures=0}
                             catch(e:CancellationException){throw e}
                             catch(e:Throwable){
-                                if(++failures>=4 || Lab.mode=="Once"){
+                                failures++
+                                if(Lab.mode=="Once" || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0 || !hearing().ready(this@ContinuousVoiceService)){
                                     Lab.state="Mic failed · check permissions, model and other recorders"
                                     break
                                 }
                                 Lab.mic="Retry $failures"
-                                delay(400L*failures)
+                                delay(400L*failures.coerceAtMost(10))
                             }
                             if(Lab.mode=="Once")break
                         }
@@ -107,8 +108,10 @@ class ContinuousVoiceService:Service(){
                 var words=""
                 var voiced=false
                 var duringSpeech=false
-                var trigger=0
+                val guard=EchoGate()
+                var interrupted=false
                 var armed=0L
+                var silence=0
                 while(currentCoroutineContext().isActive && !Lab.paused && Lab.mode!=""){
                     val now=SystemClock.elapsedRealtime()
                     if(now-start>500 && Lab.mode=="Continuous" && !Voice.speaking && Lab.partial.isNotBlank() && !voiced && Lab.partial!="Go ahead")Lab.partial=""
@@ -121,26 +124,31 @@ class ContinuousVoiceService:Service(){
                     var power=0.0
                     for(j in 0 until n)power+=samples[j].toDouble()*samples[j]
                     val rms=sqrt(power/n)
+                    silence=if(power==0.0)silence+n else 0
+                    check(silence<16000*12){"Microphone stream silent"}
                     Lab.level=(rms/5000).toFloat().coerceAtMost(1f)
-                    if(Voice.speaking||now<Voice.quietUntil){
-                        duringSpeech=true
-                        trigger=if(rms>if(aec?.enabled==true)1200 else 3200)trigger+n else 0
-                        if(trigger<2240)continue
+                    if(Voice.speaking){
+                        if(!duringSpeech){r.reset();words="";voiced=false;Lab.partial="";duringSpeech=true}
+                        if(interrupted || !guard.interrupt(now,rms,n))continue
+                        interrupted=true
                         withContext(Dispatchers.Main){Lab.interrupt()}
-                    }
+                    }else if(now<Voice.quietUntil && !interrupted)continue
+                    else guard.reset()
                     if(rms>430){sound=now;voiced=true}
                     val done=r.acceptWaveForm(samples,n)
                     val json=JSONObject(if(done)r.result else r.partialResult)
                     val raw=json.optString(if(done)"text" else "partial")
                     if(raw.isNotBlank()&&raw!=words){words=raw;Lab.partial=CommandEngine.displayRoman(raw)}
-                    if(!done&&!(voiced && now-sound>740)&&now-sound<15000)continue
+                    if(!done&&!(voiced && now-sound>=660)&&now-sound<15000)continue
                     val text=Roman.render(if(done)raw.ifBlank{words} else JSONObject(r.finalResult).optString("text").ifBlank{words}).lowercase()
-                    r.reset();words="";voiced=false;sound=now;trigger=0
+                    r.reset();words="";voiced=false;sound=now;interrupted=false
                     Lab.partial=""
                     val echo=duringSpeech && text.split(' ').all{Voice.echo.contains(it)}
                     duringSpeech=false
-                    if(text.isBlank()||echo)continue
+                    if(text.isBlank())continue
                     if(Lab.isStop(text)){withContext(Dispatchers.Main){Lab.stop(this@ContinuousVoiceService)};return}
+                    if(echo||AgentLog.running)continue
+                    Lab.lastSpeechEnd=sound
                     var command=text
                     if(Lab.mode=="Continuous" && flag("wake")){
                         if(text.startsWith("hey deeli")){
@@ -150,7 +158,7 @@ class ContinuousVoiceService:Service(){
                         }else if(now>armed)continue
                         armed=0L
                     }
-                    if(Lab.busy && !Voice.speaking && Lab.state!="Preparing voice")continue
+                    if(Lab.isStop(command)){withContext(Dispatchers.Main){Lab.stop(this@ContinuousVoiceService)};return}
                     withContext(Dispatchers.Main){Lab.submit(applicationContext,command)}
                     if(Lab.mode=="Once")return
                 }
@@ -161,6 +169,7 @@ class ContinuousVoiceService:Service(){
     }
     override fun onDestroy(){
         scope.cancel()
+        if(Lab.mode=="Continuous")Lab.interrupt()
         Lab.mic="Off";Lab.mode="";Lab.level=0f;Lab.partial="";Lab.paused=false
         stopService(Intent(this,OverlayService::class.java))
         super.onDestroy()
@@ -177,7 +186,13 @@ class OverlayService:Service(){
         val p=WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT)
         p.gravity=Gravity.TOP or Gravity.START
         p.y=140
-        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(0xee09172e.toInt());setPadding(12,6,12,6)}
+        val box=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,intArrayOf(0xf1102840.toInt(),0xf01d1735.toInt())).apply{
+                cornerRadius=18f*resources.displayMetrics.density;setStroke(2,0x9966e6fe.toInt())
+            }
+            setPadding(22,16,22,12)
+        }
         val info=TextView(this).apply{setTextColor(0xff67efff.toInt());maxLines=2;maxWidth=(260*resources.displayMetrics.density).toInt()}
         info.setOnTouchListener(object:View.OnTouchListener{
             var x=0f;var y=0f
@@ -188,14 +203,20 @@ class OverlayService:Service(){
             }
         })
         box.addView(info)
+        val approve=Button(this).apply{text="Approve step";visibility=View.GONE;setOnClickListener{AgentLog.approve()}}
+        box.addView(approve)
+        val pauseButton=Button(this).apply{textSize=11f;minWidth=0;setOnClickListener{Lab.pause()}}
         box.addView(LinearLayout(this).apply{
             fun button(label:String,f:()->Unit){addView(Button(this@OverlayService).apply{text=label;textSize=11f;minWidth=0;setOnClickListener{f()}})}
-            button("Mic"){if(Lab.paused)Lab.pause();Lab.interrupt()}
-            button("Pause / ▶"){Lab.pause()}
+            button("Mic"){if(Lab.paused)Lab.pause();if(!AgentLog.running)Lab.interrupt()}
+            addView(pauseButton)
             button("Stop"){Lab.stop(applicationContext)}
         })
         runCatching{wm.addView(box,p);panel=box}.onFailure{stopSelf()}
-        scope.launch{while(isActive){info.text="⠿  "+Lab.partial.ifBlank{if(Lab.paused)"Paused" else if(Voice.speaking)"Speaking" else if(Lab.busy)Lab.state else Lab.mic};delay(180)}}
+        scope.launch{while(isActive){
+            pauseButton.text=if(Lab.paused)"Resume" else "Pause"
+            approve.visibility=if(AgentLog.preview.isBlank())View.GONE else View.VISIBLE
+            info.text="⋮  "+AgentLog.preview.ifBlank{Lab.partial}.ifBlank{if(Lab.paused)"Paused" else if(Voice.speaking)"Speaking" else if(Lab.busy)Lab.state else Lab.mic};delay(180)}}
     }
     override fun onDestroy(){scope.cancel();panel?.let{getSystemService(WindowManager::class.java).removeView(it)};super.onDestroy()}
 }

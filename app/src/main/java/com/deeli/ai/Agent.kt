@@ -35,15 +35,21 @@ object JarvisGuard {
         data class Ok(val text:String):ScreenLook()
         data class Blocked(val message:String):ScreenLook()
     }
-    private fun nodes(c:Context,wa:Boolean=false):List<Node>{
+    fun screenPackage(c:Context):String?{
+        val pkg=DeeliAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString()?:return null
+        val known=pkg in setOf(WA,"com.android.settings","com.google.android.youtube","com.android.contacts","com.google.android.contacts","com.google.android.apps.photos","com.google.android.deskclock","com.android.deskclock","com.google.android.apps.maps","com.android.calculator2","com.google.android.calculator","com.deeli.ai","com.whatsapp.w4b")
+        return pkg.takeIf{known && isAppAllowed(c,it)}
+    }
+    internal fun nodes(c:Context,wa:Boolean=false):List<Node>{
         val root=DeeliAccessibilityService.instance?.rootInActiveWindow?:error("Enable Accessibility and open the target app")
         val pkg=root.packageName?.toString()?:error("Unknown app")
-        check((!wa||pkg==WA)&&isAppAllowed(c,pkg)&&!Regex("bank|wallet|jazzcash|easypaisa|authenticator|password|keyguard").containsMatchIn(pkg)){"Private or blocked app"}
+        val known=pkg in setOf(WA,"com.android.settings","com.google.android.youtube","com.android.contacts","com.google.android.contacts","com.google.android.apps.photos","com.google.android.deskclock","com.android.deskclock","com.google.android.apps.maps","com.android.calculator2","com.google.android.calculator","com.deeli.ai","com.whatsapp.w4b")
+        check(known && (!wa||pkg==WA)&&isAppAllowed(c,pkg)&&!Regex("bank|wallet|jazzcash|easypaisa|authenticator|password|keyguard").containsMatchIn(pkg)){"Private or blocked app"}
         val queue=mutableListOf(root)
         var i=0
         while(i<queue.size && i<250){
             val n=queue[i++]
-            check(!n.isPassword && !Regex("(?i)password|passcode|verification code|one.time|\\bpin\\b|otp").containsMatchIn("${n.viewIdResourceName} ${n.hintText} ${n.contentDescription} ${n.text}")){"Private screen"}
+            check(!n.isPassword && !Routes.sensitive("${n.hintText} ${n.viewIdResourceName} ${n.contentDescription} ${n.text}") && !Regex("(?i)password|passcode|verification code|one.time|\\bpin\\b|otp").containsMatchIn("${n.viewIdResourceName} ${n.hintText} ${n.contentDescription} ${n.text}")){"Private screen"}
             for(j in 0 until n.childCount.coerceAtMost(100)){
                 if(queue.size>=250)break
                 n.getChild(j)?.takeIf{it.packageName==pkg}?.let{queue.add(it)}
@@ -67,28 +73,21 @@ object JarvisGuard {
             check(log.size<14){"Step limit"}
         }
         suspend fun step(name:String,action:()->Boolean,verify:()->Boolean){
-            gate()
+            AgentLog.confirm(c,name)
             check(name !in log && action()){"Blocked · $name"}
             repeat(12){
                 delay(220);gate()
-                if(runCatching(verify).getOrDefault(false)){log.add(name);return}
+                if(runCatching(verify).getOrDefault(false)){log.add(name);AgentLog.log("✓ "+name);return}
             }
             error("Could not verify $name")
         }
+        AgentLog.running=true
         try {
             gate()
             check(!isDangerousGoal(goal)){"Unsafe action"}
             val s=goal.lowercase()
-            if(s.startsWith("scroll ")||s.startsWith("tap ")){
-                val before=nodes(c,true)
-                val old=before.map{it.text?.toString() to it.isSelected}
-                val target=when(s){
-                    "scroll up","scroll down"->before.firstOrNull{it.isScrollable}
-                    "tap chats","tap calls","tap updates"->before.singleOrNull{it.viewIdResourceName in setOf("$WA:id/menuitem_chats","$WA:id/menuitem_calls","$WA:id/menuitem_updates") && it.viewIdResourceName.endsWith(s.substringAfter("tap "))}
-                    else->null
-                }?:error("No safe target")
-                step(s,{target.performAction(when(s){"scroll up"->Node.ACTION_SCROLL_BACKWARD;"scroll down"->Node.ACTION_SCROLL_FORWARD;else->Node.ACTION_CLICK})},
-                    {nodes(c,true).map{it.text?.toString() to it.isSelected}!=old})
+            if(!s.startsWith("whatsapp ")){
+                log.add(Routes.navigate(c,goal))
             }else{
                 val match=Regex("""(?i)whatsapp (?:message (?:to )?)?([^:]+?)(?: ko(?: message)?)?\s*:\s*(.+)""").matchEntire(goal)
                     ?:error("Use WhatsApp Ali: message")
@@ -105,19 +104,20 @@ object JarvisGuard {
                 fun field():Node{
                     val tree=nodes(c,true)
                     check(tree.any{it.viewIdResourceName=="$WA:id/conversation_contact_name" && it.text?.toString().equals(name,true)})
-                    return tree.single{it.viewIdResourceName=="$WA:id/entry" && it.isEditable && it.isEnabled && !it.isPassword && it.inputType and 15==1 && it.inputType and 4080 in listOf(0,64,80)}
+                    return tree.single{it.viewIdResourceName=="$WA:id/entry" && it.isEditable && it.isEnabled && !it.isPassword && Routes.safeText(it.inputType,"${it.viewIdResourceName} ${it.hintText} ${it.contentDescription}")}
                 }
                 step("Open $name",{
                     c.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://wa.me/$number")).setPackage(WA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true
                 },{field();true})
-                step("Draft",{
+                step("Draft for $name",{
                     val f=field()
-                    (f.text.isNullOrEmpty()||f.isShowingHintText)&&f.performAction(Node.ACTION_SET_TEXT,Bundle().apply{putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,body)})
+                    f.refresh() && !f.isPassword && f.packageName==WA && f.isEditable && Routes.safeText(f.inputType,"${f.viewIdResourceName} ${f.hintText} ${f.contentDescription}") && (f.text.isNullOrEmpty()||f.isShowingHintText)&&f.performAction(Node.ACTION_SET_TEXT,Bundle().apply{putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,body)})
                 },{field().text.toString()==body})
-                log.add("Review and tap Send yourself")
+                log.add(if(c.flag("english"))"Review the name and draft, then tap Send yourself." else "Draft tayyar hai. Naam aur paigham dekh kar khud Send dabayein.")
             }
-        }catch(e:CancellationException){throw e}
+        }catch(e:CancellationException){AgentLog.log("Stopped");throw e}
         catch(e:Exception){log.add(if(e is SecurityException)"Grant Contacts access" else e.message?:"Stopped safely")}
-        return log.joinToString(" → ")+" · ${SystemClock.elapsedRealtime()-start} ms"
+        finally{AgentLog.running=false}
+        return log.joinToString(" → ")+" · ${SystemClock.elapsedRealtime()-start} ms".also{AgentLog.log(log.joinToString(" → ")+it)}
     }
 }

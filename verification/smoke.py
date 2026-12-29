@@ -15,7 +15,7 @@ for speaker in ('pratham','priyamvada'):
     t=clock()
     syn=sh.OfflineTts(cfg)
     print(speaker,'init ms',round(1000*(clock()-t)))
-    for line in ['व अलैकुम सलाम, अदील।','वॉट्सऐप खोलो','बैटरी कितनी है','अठारह गुणा चार','बस']:
+    for line in ['\u0935 \u0905\u0932\u0948\u0915\u0941\u092e \u0938\u0932\u093e\u092e, \u0905\u0926\u0940\u0932\u0964','\u0935\u0949\u091f\u094d\u0938\u0910\u092a \u0916\u094b\u0932\u094b','\u092c\u0948\u091f\u0930\u0940 \u0915\u093f\u0924\u0928\u0940 \u0939\u0948','\u0905\u0920\u093e\u0930\u0939 \u0917\u0941\u0923\u093e \u091a\u093e\u0930','\u092c\u0938']:
         t=clock()
         a=syn.generate(line,sid=0,speed=1)
         ms=round((clock()-t)*1000)

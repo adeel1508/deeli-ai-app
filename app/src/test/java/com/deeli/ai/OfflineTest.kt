@@ -30,7 +30,7 @@ class OfflineTest {
         for(term in listOf("delete","uninstall","move","rename","order","transfer","pay"))assertTrue(JarvisGuard.isDangerousGoal("$term now"))
     }
     @Test fun modelFacts(){
-        assertEquals(674410404L,Pack.entries.sumOf{it.bytes})
+        assertEquals(679922210L,Pack.entries.sumOf{it.bytes})
         assertTrue(Pack.entries.all{it.url.startsWith("https://") && it.hash.length==64})
     }
 }

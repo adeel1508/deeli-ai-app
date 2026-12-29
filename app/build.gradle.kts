@@ -7,16 +7,17 @@ plugins {
 }
 
 android {
+    testOptions.unitTests.isIncludeAndroidResources = true
     namespace = "com.deeli.ai"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.deeli.ai"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.15.0"
+        versionCode = 28
+        versionName = "0.16.0"
     }
 
     signingConfigs {
@@ -37,7 +38,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles("compact.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // Stable release key jab env mile (CI secrets); warna debug fallback taake local build na toote.
             signingConfig = if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
                 signingConfigs.getByName("release")
@@ -57,7 +59,9 @@ android {
     }
 
     packaging {
+        jniLibs.useLegacyPackaging = true
         resources {
+            excludes += "/org/bouncycastle/pqc/**"
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
@@ -70,6 +74,10 @@ kotlin {
 }
 
 dependencies {
+    implementation(files("libs/tess.aar"))
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation(files("libs/sherpa.aar"))
     implementation("com.google.mediapipe:tasks-genai:0.10.24")
     implementation("org.apache.commons:commons-compress:1.27.1")
@@ -92,4 +100,12 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.18.1@aar")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1800m"
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    listOf("https.proxyHost","https.proxyPort","javax.net.ssl.trustStore","robolectric.dependency.dir").forEach { key ->
+        System.getProperty(key)?.let { systemProperty(key,it) }
+    }
 }

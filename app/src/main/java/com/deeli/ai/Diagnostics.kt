@@ -34,8 +34,27 @@ suspend fun diagnostics(c:Context,update:(String)->Unit)=withContext(Dispatchers
         val result=try{"PASS   "+action()}catch(e:CancellationException){throw e}catch(e:Throwable){"FAIL   "+(e.message?:e.javaClass.simpleName).take(120)}
         withContext(Dispatchers.Main){update("$label\n$result")}
     }
+    fun temperature():String{
+        val tenths=c.registerReceiver(null,android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1)?:-1
+        return if(tenths>0)"${tenths/10.0}°C" else "unavailable"
+    }
+    val timing=listOf("Decision" to Lab.decisionMs,"Speech end → thinking" to Lab.endpointMs,"Reply → playback" to Lab.audioMs,"Speech end → playback" to Lab.speechMs)
+    withContext(Dispatchers.Main){update("Last timings • ms\n"+timing.joinToString("\n"){it.first+"  "+if(it.second>0)it.second.toString() else "no sample"})}
     test("Accessibility"){check(DeeliAccessibilityService.isRunning()){"Enable Deeli under Accessibility"};"Connected"}
-    test("Overlay"){check(Settings.canDrawOverlays(c)){"Enable display over other apps"};"Allowed"}
+    test("Overlay"){
+        check(Settings.canDrawOverlays(c)){"Enable display over other apps"}
+        withContext(Dispatchers.Main){
+            val wm=c.getSystemService(android.view.WindowManager::class.java)
+            val badge=android.widget.TextView(c).apply{
+                text="  DEELI  •  OVERLAY TEST  "
+                setBackgroundColor(0xff102440.toInt());setTextColor(0xff6ceeff.toInt());setPadding(12,12,12,12)
+            }
+            val params=android.view.WindowManager.LayoutParams(-2,-2,2038,24,android.graphics.PixelFormat.TRANSLUCENT)
+            wm.addView(badge,params)
+            try{delay(450);check(badge.isAttachedToWindow&&badge.isShown){"Overlay hidden"}}finally{wm.removeViewImmediate(badge)}
+        }
+        "Test bubble attached"
+    }
     test("Power"){check(c.unrestricted()){"Allow unrestricted battery"};"Exempt"}
     test("Storage"){
         val mb=c.filesDir.usableSpace/1000000
@@ -60,17 +79,24 @@ suspend fun diagnostics(c:Context,update:(String)->Unit)=withContext(Dispatchers
             }finally{r.release()}
         }
     }
+    for(pack in Pack.entries)test(pack.title+" • file"){
+        check(pack.ready(c)){"Missing • install in Models if needed"}
+        "Present • ${pack.bytes} download bytes"
+    }
     test(c.hearing().title){
         check(c.hearing().ready(c)){"Download Vosk"}
-        Recognizer(Ear.load(c),16000f).use{it.acceptWaveForm(ShortArray(1600),1600);it.finalResult}
+        check(Ear.owner.tryLock()){"Stop microphone first"}
+        try{Recognizer(Ear.load(c),16000f).use{it.acceptWaveForm(ShortArray(1600),1600);it.finalResult}}finally{Ear.owner.unlock()}
         "Decoded silence"
     }
     for(v in listOf(Pack.Male,Pack.Female))test(v.title+" · Piper medium INT8"){
+        check(c.getSystemService(android.media.AudioManager::class.java).getStreamVolume(3)>0){"Raise media volume"}
         val t=Voice.say(c,"Assalam alaikum, Adeel. Main sun ${if(v==Pack.Female)"rahi" else "raha"} hoon.",v)
         "Playback · $t ms to queue. Check by ear."
     }
     test(Pack.Mind.title){
+        val before=temperature()
         Mind.answer(c,"Write the first five numbers in English.")
-        Mind.rate
+        Mind.rate+"\nProcess PSS ${Debug.getPss()/1024} MiB • battery $before → ${temperature()}"
     }
 }

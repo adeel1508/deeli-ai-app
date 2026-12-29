@@ -55,7 +55,7 @@ object CommandEngine {
 
 
     private val URDU_TO_ROMAN: Map<String, String> = mapOf(
-        "السلام علیکم" to "assalam alaikum", "سلام" to "salam", "یاد رکھو" to "yaad rakho", "وقت" to "time", "بیٹری" to "battery", "دیکھو" to "dekho", "اسکرین" to "screen", "چپ" to "chup", "والیوم" to "volume", "تاریخ" to "tareekh", "نوٹیفکیشن" to "notifications", "کتنا" to "kitna", "بتاؤ" to "batao", "مدد" to "help", "رپورٹ" to "report", "فون کی حالت" to "phone ki halat", "کتنے" to "kitne",
+        "واٹس اپ" to "whatsapp", "بند کرو" to "band karo", "کل" to "kal", "یاد دلاؤ" to "yaad dilao", "چلائیں" to "chalao", "کھولیں" to "kholo", "ایپ" to "app", "بائے ڈیلی" to "bye deeli", "السلام علیکم" to "assalam alaikum", "سلام" to "salam", "یاد رکھو" to "yaad rakho", "وقت" to "time", "بیٹری" to "battery", "دیکھو" to "dekho", "اسکرین" to "screen", "چپ" to "chup", "والیوم" to "volume", "تاریخ" to "tareekh", "نوٹیفکیشن" to "notifications", "کتنا" to "kitna", "بتاؤ" to "batao", "مدد" to "help", "رپورٹ" to "report", "فون کی حالت" to "phone ki halat", "کتنے" to "kitne",
         "واٹس ایپ" to "whatsapp", "یوٹیوب" to "youtube", "فیس بک" to "facebook",
         "انسٹاگرام" to "instagram", "ٹک ٹاک" to "tiktok", "وائی فائی" to "wifi",
         "اوپن" to "open", "کھولو" to "kholo", "کھول" to "khol", "چلاؤ" to "chalao",
@@ -90,7 +90,7 @@ object CommandEngine {
         "गाना" to "gana", "म्यूजिक" to "music", "क्या" to "kya", "है" to "hai",
         "कितना" to "kitna", "कितनी" to "kitni", "बजे" to "baje", "मिनट" to "minute",
         "घंटे" to "ghante", "सुबह" to "subah", "शाम" to "shaam", "रात" to "raat",
-        "अट्ठारह" to "18", "गुना" to "x", "वॉट्सऐप खुला" to "whatsapp kholo", "वॉट्सऐप" to "whatsapp", "बैठी कितनी है" to "battery kitni hai", "अस्सलामुअलैकुम" to "assalam alaikum", "अस्सलाम अलैकुम" to "assalam alaikum", "अस्सलामु अलैकुम" to "assalam alaikum","सलाम वालेकुम" to "salam alaikum",
+        "बाय डेली" to "bye deeli", "बाय दीली" to "bye deeli", "अट्ठारह" to "18", "गुना" to "x", "वॉट्सऐप खुला" to "whatsapp kholo", "वॉट्सऐप" to "whatsapp", "बैठी कितनी है" to "battery kitni hai", "अस्सलामुअलैकुम" to "assalam alaikum", "अस्सलाम अलैकुम" to "assalam alaikum", "अस्सलामु अलैकुम" to "assalam alaikum","सलाम वालेकुम" to "salam alaikum",
         "स्क्रीन" to "screen", "देखो" to "dekho", "खोल दो" to "khol do", "गुणा" to "x", "अठारह" to "18", "चालीस" to "40", "पचास" to "50", "वॉल्यूम" to "volume", "हालत" to "halat", "रिपोर्ट" to "report", "वापस" to "wapas", "जाओ" to "jao", "ब्लूटूथ" to "bluetooth", "वाई फाई" to "wifi", "अस्सलाम वालेकुम" to "assalam alaikum",
         "चुप" to "chup", "सलाम" to "salam", "अस्सलाम" to "assalam", "अलैकुम" to "alaikum", "वाट्स एप" to "whatsapp", "व्हाट्स एप" to "whatsapp",
         "हे" to "hey", "डेली" to "deeli", "दीली" to "deeli", "बस" to "bas",
@@ -119,8 +119,10 @@ object CommandEngine {
     // Urdu script (STT aksar Nastaliq me likhta hai) ko Roman me badlo
     // taake neeche wala Roman parser har command samajh sake.
     fun normalizeCommand(raw: String): String {
+        if(raw.all{it.code<128})return raw.lowercase(Locale.ROOT).trim()
         var result = raw
         for ((urdu, roman) in URDU_TO_ROMAN.entries.sortedByDescending { it.key.length }) {
+            if(!result.contains(urdu))continue
             // Sirf poora lafz badlo, kisi bare lafz ke andar ka hissa nahi
             // (maslan "کالج" me "کال" ko call nahi banana).
             result = result.replace(
@@ -150,6 +152,7 @@ object CommandEngine {
             .filter { key -> key.any { it.code in 0x0900..0x097F } }
             .sortedByDescending { it.length }
         for (key in devKeys) {
+            if(!result.contains(key))continue
             val replacement = URDU_TO_ROMAN[key] ?: continue
             result = result.replace(
                 Regex("(?<![\u0600-\u06FF\u0900-\u097F])" + Regex.escape(key) + "(?![\u0600-\u06FF\u0900-\u097F])"),
@@ -233,6 +236,7 @@ object CommandEngine {
             if (trimmed.isEmpty()) return Result(false, "")
             val text = normalizeCommand(trimmed)
 
+            if(JarvisGuard.isDangerousGoal(text) || depth>0 && JarvisGuard.isScreenLookCommand(text))return Result(true,"Blocked by safety settings")
             // 0. My phrases (teach / list / delete / execute)
             handlePhrases(context, trimmed, text, depth)?.let { return it }
 
@@ -434,16 +438,16 @@ object CommandEngine {
         val action: Int
         val reply: String
         when {
-            containsAny(text, "recent apps", "recents", "recent", "ریسنٹ") -> {
+            text in listOf("recent apps", "recents", "recent", "ریسنٹ") -> {
                 action = AccessibilityService.GLOBAL_ACTION_RECENTS
                 reply = "Recent apps khol di hain."
             }
-            containsAny(text, "back", "piche jao", "peeche jao", "wapis jao", "wapas jao", "wapis", "wapas", "واپس") -> {
+            text in listOf("back", "piche jao", "peeche jao", "wapis jao", "wapas jao", "wapis", "wapas", "واپس") -> {
                 action = AccessibilityService.GLOBAL_ACTION_BACK
                 reply = "Wapis chala gaya."
             }
-            containsAny(text, "home screen", "go home", "home jao", "home") &&
-                !containsAny(text, "open", "kholo", "setting", "whatsapp") -> {
+            text in listOf("home screen", "go home", "home jao", "home") &&
+                text !in listOf("open", "kholo", "setting", "whatsapp") -> {
                 action = AccessibilityService.GLOBAL_ACTION_HOME
                 reply = "Home screen par aa gaya."
             }
@@ -1012,13 +1016,6 @@ object CommandEngine {
                 val lines = map.entries.joinToString("\n") { "• ${it.key} = ${it.value}" }
                 Result(true, "Aap ke phrases:\n$lines")
             }
-        }
-
-        if (lower.startsWith("phrase hatao:") || lower.startsWith("phrase delete:") || lower.startsWith("delete phrase:")) {
-            val target = raw.substringAfter(":").trim()
-            if (target.isEmpty()) return Result(true, "Kon sa phrase hatana hai? Misal: phrase hatao: chai")
-            val ok = AppPrefs.deletePhrase(context, target)
-            return Result(true, if (ok) "Phrase \"$target\" hata diya gaya." else "Phrase \"$target\" nahi mila.")
         }
 
         // Execute saved phrase if exact match (prevent loops via depth < 2).
