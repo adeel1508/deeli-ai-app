@@ -149,11 +149,11 @@ fun Modifier.glass()=background(Brush.linearGradient(listOf(Color(0xdd102339),Co
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     val status=activityLabel()
-    var temp by rememberSaveable{mutableStateOf("Fetch")}
+    var temp by rememberSaveable{mutableStateOf("…")}
     var network by remember{mutableStateOf(c.network())}
     var battery by remember{mutableStateOf("—")}
     var hour by remember{mutableIntStateOf(12)}
-    LaunchedEffect(Unit){while(true){
+    LaunchedEffect(Unit){runCatching{temp=weather()}.onFailure{temp="Retry"};while(true){
         hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         network=c.network()
         val v=c.getSystemService(android.os.BatteryManager::class.java).getIntProperty(4)
@@ -165,7 +165,7 @@ fun Modifier.glass()=background(Brush.linearGradient(listOf(Color(0xdd102339),Co
         Label("GOOD ${greeting.uppercase()}, ${Roman.render(c.pref("user_name","Adeel")).uppercase()}",Mist)
         Text(Roman.render(c.pref("assistant_name","Deeli")).ifBlank{"Deeli"},fontSize=36.sp,lineHeight=44.sp,letterSpacing=1.sp,fontWeight=FontWeight.Light)
         Orb((LocalConfiguration.current.screenHeightDp*.39f).coerceIn(188f,354f).dp){start("Once")}
-        Text(if(status=="Standby")"Tap the orb to speak" else status,color=Ice,fontSize=15.sp)
+        Text(if(status=="Standby")"Tap orb once · Continuous for hands-free" else status,color=Ice,fontSize=15.sp)
         if(Lab.partial.isNotEmpty())Text(Lab.partial)
         TextButton({start("Continuous")}){Glyph("wave",Ice,18);Spacer(Modifier.width(8.dp));Text(if(Lab.mode=="")"Continuous" else "Stop microphone")}
     }
