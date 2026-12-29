@@ -168,7 +168,7 @@ class MainActivity:ComponentActivity(){
                         "Models"->{
                             Panel{
                                 Label("OFFLINE  /  INSTALLATION",Ice)
-                                Text("All packs   ${Pack.entries.sumOf{it.bytes}} bytes")
+                                Text("All packs   ${Pack.entries.sumOf{it.bytes}/1000000} MB")
                                 Text("Allow 1.6 GB free including cache. Available ${c.filesDir.usableSpace/1000000} MB.",color=Mist)
                                 Text("Start with Vosk Hindi and one voice. English, Qwen and image reading are optional. Keep the app open for SHA-256 verification.")
                                 TextButton({go("Home")}){Text("Use typed commands")}
@@ -178,11 +178,11 @@ class MainActivity:ComponentActivity(){
                             listOf(Pack.Ear,Pack.Male,Pack.Female,Pack.Mind,Pack.English,Pack.Print,Pack.Urdu).forEach{p->
                                 Panel{
                                     Text(p.title,color=Ice)
-                                    Text("${p.bytes} bytes",fontFamily=FontFamily.Monospace)
+                                    Text("${p.bytes/1000000} MB",fontFamily=FontFamily.Monospace)
                                     val status=p.status
                                     if(p.ready(c))Text("Installed",color=Lilac)
                                     else{
-                                        Text(status.ifBlank{"${p.partial(c).length()} bytes cached"})
+                                        Text(status.ifBlank{"${p.partial(c).length()/1000000} MB cached"})
                                         if(p.active)LinearProgressIndicator(progress={p.partial(c).length().toFloat()/p.bytes},modifier=Modifier.fillMaxWidth())
                                         Row{
                                             Button({p.toggle(c)}){Text(if(p.active)"Pause" else if(p.partial(c).exists())"Resume" else "Download")}
@@ -258,7 +258,7 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
-            if((page!="Home" && Lab.partial.isNotEmpty())||Lab.state!="Ready")Text(Lab.partial.ifBlank{Lab.state},fontSize=12.sp,maxLines=2,color=Mist)
+            if(page!="Home" && (Lab.partial.isNotEmpty()||Lab.state!="Ready"))Text(Lab.partial.ifBlank{Lab.state},fontSize=12.sp,maxLines=2,color=Mist)
             if(AgentLog.preview.isNotBlank())Panel{Text(AgentLog.preview,maxLines=2);TextButton({AgentLog.approve()}){Text("Approve step")}}
             if(Lab.mode!=""||Lab.busy||test!=null||Lab.paused){
                 Row{
