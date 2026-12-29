@@ -81,7 +81,7 @@ suspend fun diagnostics(c:Context,update:(String)->Unit)=withContext(Dispatchers
     }
     for(pack in Pack.entries)test(pack.title+" • file"){
         check(pack.ready(c)){"Missing • install in Models if needed"}
-        "Present • ${pack.bytes} download bytes"
+        "Present • ${pack.bytes/1000000} MB download"
     }
     test(c.hearing().title){
         check(c.hearing().ready(c)){"Download Vosk"}
