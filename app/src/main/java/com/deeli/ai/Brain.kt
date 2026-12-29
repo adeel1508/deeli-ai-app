@@ -72,7 +72,7 @@ object Lab {
                 if(c.flag("history") && !JarvisGuard.isScreenLookCommand(q.lowercase()))recordLine(c,"timeline",stamp()+" · "+q+" → "+line.take(400))
                 state="Preparing voice"
                 val ms=Voice.say(c,line,c.persona())
-                state="Ready · audio queued in $ms ms"
+                state="Ready"
             }catch(e:CancellationException){throw e}
             catch(e:Throwable){state=e.message?.take(100)?:"Check Models and permissions"}
             finally{if(isActive)busy=false}
@@ -117,7 +117,7 @@ object Mind {
     @Synchronized fun answer(c:Context,prompt:String):String{
         check(Pack.Mind.ready(c)){"Install Qwen in Models"}
         val llm=engine?:LlmInference.createFromOptions(c,LlmInference.LlmInferenceOptions.builder()
-            .setModelPath(Pack.Mind.path(c).path).setMaxTokens(512).build()).also{engine=it}
+            .setModelPath(Pack.Mind.path(c).path).setMaxTokens(256).build()).also{engine=it}
         var p=prompt
         while(llm.sizeInTokens(p)>410)p=p.drop(60)
         val start=SystemClock.elapsedRealtime()
@@ -132,7 +132,8 @@ object Mind {
 object Brain {
     suspend fun reply(c:Context,q:String):String{
         val s=CommandEngine.normalizeCommand(q)
-        val en=(!Regex("""\b(kholo|khol|karo|hai|kya|salam|assalam|rakho|batao|kitni|kaise|haal|awaz|roshni|ka|ki|ke|mujhe|aap|dikhao|dekho|kitna|baje)\b""").containsMatchIn(s) && c.flag("english")) || Regex("^(hi|hello|thank|thanks|how|what|where|when|who|why|can|tell|show|open|please|my|remember|note|explain|study|ask|remind|give|write|calculate|read|set|play|turn|close|pause|increase|decrease|volume up|volume down|go|flashlight|device report|how much|next song)\\b").containsMatchIn(s)
+        val romanUrdu=Regex("""\b(tum|aap|kya|hai|hain|saktee|sakte|sakti|sakta|kar|karo|batao|mujhe|mera|meri|kaise|haal)\b""").containsMatchIn(s)
+        val en=!romanUrdu && (!Regex("""\b(kholo|khol|karo|hai|kya|salam|assalam|rakho|batao|kitni|kaise|haal|awaz|roshni|ka|ki|ke|mujhe|aap|dikhao|dekho|kitna|baje)\b""").containsMatchIn(s) && c.flag("english")) || Regex("^(hi|hello|thank|thanks|how|what|where|when|who|why|can|tell|show|open|please|my|remember|note|explain|study|ask|remind|give|write|calculate|read|set|play|turn|close|pause|increase|decrease|volume up|volume down|go|flashlight|device report|how much|next song)\\b").containsMatchIn(s)
         fun pick(a:String,b:String)=if(en)b else a
         if(Regex("^(ass?alam.*|sala+m.*|hello|hi|hey)$").matches(s)){
             if(Lab.greeted){
@@ -147,7 +148,7 @@ object Brain {
             return pick("Main $assistant hoon.","I'm $assistant.")
         }
         if(s in listOf("shukriya","thanks","thank you","bohat shukriya"))return if((Lab.history.size%2)==0)pick("Khushi hui.","You're welcome.") else pick("Koi baat nahi.","Glad to help.")
-        if(s in listOf("help","what can you do","kya kar sakte ho"))return pick("Phone control, hisaab aur notes ke liye boliye. Misal ke taur par, roshni 40 karo.","Try open WhatsApp, set brightness to 40, or remember a note.")
+        if(s in listOf("help","what can you do","kya kar sakte ho","tum kya kar sakte ho","tum kya kar sakti ho","tum kya kar sakatee hai","tum kya kar sakte hai","aap kya kar sakte hain","kya kya kar sakte ho","tum kya kar sakta hai") || Regex("^(tum|aap) kya( kya)? kar sak").containsMatchIn(s))return pick("Phone control, hisaab aur notes ke liye boliye. Misal ke taur par, roshni 40 karo.","Try open WhatsApp, set brightness to 40, or remember a note.")
         if(s in listOf("kaise ho","kya haal hai","how are you","how are you?"))return pick("Main theek hoon. Aap kaise hain?","I'm doing well. How are you?")
         if(s in listOf("my name","what is my name","what is my name?","mera naam kya hai")){
             val saved=AppPrefs.memories(c).lastOrNull{it.startsWith("my name is ",true)||it.startsWith("mera naam ",true)}
@@ -203,7 +204,13 @@ object Brain {
         val language=pick("Roman Urdu, Latin letters only","English")
         val role=if(c.flag("female"))"female" else "male"
         val context=Lab.history.filterNot{JarvisGuard.isScreenLookCommand(it.first.lowercase())}.takeLast(2).joinToString("\n"){it.first+" / "+it.second}.takeLast(300)
-        return Mind.answer(c,"You are ${c.pref("assistant_name","Deeli")}, $role. Reply in $language, one sentence, no greeting. Never claim actions. ${c.pref("custom_instructions").take(100)}\nHistory: $context\nReference only: ${found.take(450)}\nQuestion: $q\nAnswer:") + if(study)"\nSource: ${found.take(180)}" else ""
+        val userName=c.pref("user_name","Adeel")
+        val rawMind=Mind.answer(c,"You are ${c.pref("assistant_name","Deeli")}, $role. User name is $userName, never invent another name. Reply ONLY in $language, one short sentence, no greeting, no labels. Never claim actions. ${c.pref("custom_instructions").take(100)}\nContext: $context\nReference: ${found.take(300)}\nQuestion: $q\nAnswer:")
+        var clean=rawMind.lines().map{it.trim().removePrefix("History:").removePrefix("Context:").removePrefix("Question:").removePrefix("Answer:").removePrefix("Reference:").trim()}.filter{it.isNotBlank() && !it.startsWith("You are ")}.joinToString(" ")
+        clean=Regex("(?i)^(hello|hi|hey),? [A-Z][a-z]+[.!]? ?").replace(clean,"")
+        if(!en && Regex("(?i)how may i assist|how can i help").containsMatchIn(clean))clean="Ji $userName, bataiye kya karna hai?"
+        if(clean.isBlank())clean=pick("Ji, bataiye.","I'm listening.")
+        return clean + if(study)"\nSource: ${found.take(180)}" else ""
     }
 }
 class Reminder:BroadcastReceiver(){
